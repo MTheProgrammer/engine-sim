@@ -56,7 +56,7 @@ add_library(engine_sim_headless STATIC ${CORE_SOURCES} ${SCRIPTING_SOURCES} ${PI
 target_compile_definitions(engine_sim_headless PUBLIC ATG_ENGINE_SIM_PIRANHA_ENABLED)
 target_include_directories(engine_sim_headless SYSTEM PUBLIC
     ${ENGINE_SIM_ROOT}/include ${ENGINE_SIM_ROOT}/scripting/include ${SUB} ${SUB}/piranha/include ${GEN}
-    ${CMAKE_CURRENT_SOURCE_DIR}/shim)
+    ${CMAKE_CURRENT_SOURCE_DIR}/shim ${FLEX_INCLUDE_DIRS})  # FlexLexer.h (Homebrew's flex is keg-only)
 if (MSVC)
     target_compile_options(engine_sim_headless PRIVATE /w)
 else ()
