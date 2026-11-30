@@ -2446,9 +2446,16 @@ template<typename T> void radbg(size_t ido, size_t ip, size_t l1,
     template<typename T> void exec(T c[], T0 fct, bool r2hc) const
       {
       if (length==1) { c[0]*=fct; return; }
-      size_t nf=fact.size();
       arr<T> ch(length);
-      T *p1=c, *p2=ch.data();
+      exec(c, fct, r2hc, ch.data());
+      }
+
+    // engine-sim patch: the same, with a caller-owned scratch buffer of length elements, so it does not allocate
+    template<typename T> void exec(T c[], T0 fct, bool r2hc, T ch[]) const
+      {
+      if (length==1) { c[0]*=fct; return; }
+      size_t nf=fact.size();
+      T *p1=c, *p2=ch;
 
       if (r2hc)
         for(size_t k1=0, l1=length; k1<nf;++k1)

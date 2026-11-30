@@ -9,8 +9,6 @@
 #define POCKETFFT_NO_MULTITHREADING
 #define POCKETFFT_CACHE_SIZE 0
 #include "../dependencies/pocketfft/pocketfft_hdronly.h"
-
-#include <new>
 #endif
 
 ConvolutionFilter::ConvolutionFilter() {
@@ -51,13 +49,7 @@ void ConvolutionFilter::destroy() {
     m_hRe = m_hIm = m_xRe = m_xIm = nullptr;
     m_fftTried = m_fftReady = false;
 #else
-    delete static_cast<pocketfft::detail::pocketfft_r<float> *>(m_fftPlan);
-    m_fftPlan = nullptr;
-    delete[] m_hRe;
-    delete[] m_hIm;
-    delete[] m_xRe;
-    delete[] m_xIm;
-    m_hRe = m_hIm = m_xRe = m_xIm = nullptr;
+    releaseFft();
     m_fftTried = m_fftReady = false;
 #endif
 }
@@ -131,10 +123,10 @@ void ConvolutionFilter::processBlock() {
 // nfs-mac: the vDSP path above, with pocketfft's real FFT. pocketfft works in place in FFTPACK's half-complex order
 // [r0, r1, i1, ..., r(N/2-1), i(N/2-1), r(N/2)]; the spectra are kept split (re[0] = DC, im[0] = Nyquist, as vDSP
 // packs them) so the multiply-accumulate over partitions is a plain loop the compiler vectorizes. pocketfft is
-// unnormalized: forward 1, inverse N, so the inverse is scaled by 1 / N, N = 2 kBlock. Each exec() allocates a
-// 2 kBlock scratch buffer (two small allocations per kBlock samples).
+// unnormalized: forward 1, inverse N, so the inverse is scaled by 1 / N, N = 2 kBlock. exec() gets m_scratch (a small
+// patch to the vendored header), so nothing is allocated once prepareFft() has run.
 namespace {
-    using RealFft = pocketfft::detail::pocketfft_r<float>;
+    using RealFft = pocketfft::detail::rfftp<float>;
 
     void unpackHalfComplex(const float *c, float *re, float *im, int half) {
         re[0] = c[0];
@@ -159,26 +151,26 @@ namespace {
 bool ConvolutionFilter::prepareFft() {
     m_fftTried = true;
     if (m_sampleCount < 2 * kBlock) return false;
-    RealFft *plan = nullptr;
-    try {
-        plan = new RealFft(2 * kBlock);
+    try {  // on any failure, free what was made and keep the direct form
+        RealFft *plan = new RealFft(2 * kBlock);
+        m_fftPlan = plan;
+        m_partitions = (m_sampleCount + kBlock - 1) / kBlock;
+        const size_t n = size_t(m_partitions) * kBlock;
+        m_hRe = new float[n];
+        m_hIm = new float[n];
+        m_xRe = new float[n]();
+        m_xIm = new float[n]();
+        for (int p = 0; p < m_partitions; ++p) {
+            memset(m_tmp, 0, sizeof m_tmp);
+            const int left = m_sampleCount - p * kBlock;
+            const int count = left < kBlock ? left : kBlock;
+            memcpy(m_tmp, m_impulseResponse + p * kBlock, sizeof(float) * size_t(count));
+            plan->exec(m_tmp, 1.0f, true, m_scratch);
+            unpackHalfComplex(m_tmp, m_hRe + p * kBlock, m_hIm + p * kBlock, kBlock);
+        }
     } catch (...) {
+        releaseFft();
         return false;
-    }
-    m_fftPlan = plan;
-    m_partitions = (m_sampleCount + kBlock - 1) / kBlock;
-    const size_t n = size_t(m_partitions) * kBlock;
-    m_hRe = new float[n];
-    m_hIm = new float[n];
-    m_xRe = new float[n]();
-    m_xIm = new float[n]();
-    for (int p = 0; p < m_partitions; ++p) {
-        memset(m_tmp, 0, sizeof m_tmp);
-        const int left = m_sampleCount - p * kBlock;
-        const int count = left < kBlock ? left : kBlock;
-        memcpy(m_tmp, m_impulseResponse + p * kBlock, sizeof(float) * size_t(count));
-        plan->exec(m_tmp, 1.0f, true);
-        unpackHalfComplex(m_tmp, m_hRe + p * kBlock, m_hIm + p * kBlock, kBlock);
     }
     memset(m_in, 0, sizeof m_in);
     memset(m_out, 0, sizeof m_out);
@@ -191,7 +183,7 @@ bool ConvolutionFilter::prepareFft() {
 void ConvolutionFilter::processBlock() {
     const RealFft *plan = static_cast<const RealFft *>(m_fftPlan);
     memcpy(m_tmp, m_in, sizeof m_tmp);
-    plan->exec(m_tmp, 1.0f, true);
+    plan->exec(m_tmp, 1.0f, true, m_scratch);
     unpackHalfComplex(m_tmp, m_xRe + m_fdlPos * kBlock, m_xIm + m_fdlPos * kBlock, kBlock);
 
     memset(m_accRe, 0, sizeof m_accRe);
@@ -212,11 +204,22 @@ void ConvolutionFilter::processBlock() {
     m_accRe[0] = dc;
     m_accIm[0] = nyquist;
     packHalfComplex(m_accRe, m_accIm, m_tmp, kBlock);
-    plan->exec(m_tmp, 1.0f / (2 * kBlock), false);
+    plan->exec(m_tmp, 1.0f / (2 * kBlock), false, m_scratch);
     memcpy(m_out, m_tmp + kBlock, sizeof(float) * kBlock);
 
     m_fdlPos = (m_fdlPos + 1) % m_partitions;
     memcpy(m_in, m_in + kBlock, sizeof(float) * kBlock);
+}
+
+void ConvolutionFilter::releaseFft() {
+    delete static_cast<RealFft *>(m_fftPlan);
+    m_fftPlan = nullptr;
+    delete[] m_hRe;
+    delete[] m_hIm;
+    delete[] m_xRe;
+    delete[] m_xIm;
+    m_hRe = m_hIm = m_xRe = m_xIm = nullptr;
+    m_partitions = 0;
 }
 #endif
 
@@ -224,6 +227,7 @@ float ConvolutionFilter::f(float sample) {
     if (!m_fftTried) m_fftReady = prepareFft();
     if (m_fftReady) {  // nfs-mac: the FFT form (kBlock samples of latency)
         m_in[kBlock + m_pos] = sample;
+        m_alignedInput = m_in[m_pos];  // the input kBlock samples ago
         const float result = m_out[m_pos];
         if (++m_pos == kBlock) {
             processBlock();
@@ -231,6 +235,9 @@ float ConvolutionFilter::f(float sample) {
         }
         return result;
     }
+    m_alignedInput = sample;
+    if (m_sampleCount <= 0) return 0;  // nfs-mac: an empty impulse response (the % below would divide by zero)
+
     m_shiftRegister[m_shiftOffset] = sample;
 
     float result = 0;

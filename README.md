@@ -13,7 +13,7 @@
 > and script compiler, no GUI) to synthesise engine sound in a game port. The licence stays MIT.
 >
 > Third-party code: [pocketfft](https://github.com/mreineck/pocketfft) (BSD-3-Clause, Max-Planck-Society), vendored
-> unmodified in `dependencies/pocketfft/` with its licence.
+> in `dependencies/pocketfft/` with its licence and one small local patch (see its README).
 ![Alt text](docs/public/screenshots/screenshot_v01.png?raw=true)
 ---
 # Engine Simulator has moved!

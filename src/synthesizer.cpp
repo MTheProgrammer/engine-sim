@@ -325,9 +325,12 @@ int16_t Synthesizer::renderAudio(int inputSample) {
             v_in = 0;
         }
 
+        // nfs-mac: the dry part is delayed by the convolution's latency (kBlock samples on the FFT path), otherwise a
+        // partial mix is comb-filtered
+        const float wet = m_filters[i].convolution.f(v_in);
         const float v =
-            convAmount * m_filters[i].convolution.f(v_in)
-            + (1 - convAmount) * v_in;
+            convAmount * wet
+            + (1 - convAmount) * m_filters[i].convolution.getAlignedInput();
 
         signal += v;
     }

@@ -11,9 +11,23 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <random>
 #include <string>
 #include <vector>
+
+// Counts heap allocations, to check that f() allocates nothing once the FFT path is set up.
+static size_t g_allocations = 0;
+void *operator new(size_t size) {
+    ++g_allocations;
+    if (void *p = std::malloc(size == 0 ? 1 : size)) return p;
+    throw std::bad_alloc();
+}
+void *operator new[](size_t size) { return operator new(size); }
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete[](void *p) noexcept { std::free(p); }
+void operator delete(void *p, size_t) noexcept { std::free(p); }
+void operator delete[](void *p, size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -94,17 +108,38 @@ bool checkIr(const Ir &ir, const std::vector<float> &input) {
     direct.forceDirect();
 
     const size_t n = input.size();
-    std::vector<float> yf(n), yd(n);
-    for (size_t i = 0; i < n; ++i) {
+    std::vector<float> yf(n), yd(n), af(n), ad(n);
+    yf[0] = fft.f(input[0]);  // the first sample sets up the FFT path
+    yd[0] = direct.f(input[0]);
+    af[0] = fft.getAlignedInput();
+    ad[0] = direct.getAlignedInput();
+    const size_t allocationsBefore = g_allocations;
+    for (size_t i = 1; i < n; ++i) {
         yf[i] = fft.f(input[i]);
         yd[i] = direct.f(input[i]);
+        af[i] = fft.getAlignedInput();
+        ad[i] = direct.getAlignedInput();
     }
+    const size_t allocations = g_allocations - allocationsBefore;
     const bool usedFft = fft.usesFft();
     fft.destroy();
     direct.destroy();
 
     bool ok = true;
     const int latency = usedFft ? TestFilter::block : 0;
+    if (allocations != 0) {
+        std::printf("  FAIL %s: f() allocated %zu times\n", ir.name.c_str(), allocations);
+        ok = false;
+    }
+    for (size_t i = 0; i < n; ++i) {  // the dry signal, delayed by the latency, as the synthesizer mixes it
+        const float expected = i < size_t(latency) ? 0.0f : input[i - size_t(latency)];
+        if (af[i] != expected || ad[i] != input[i]) {
+            std::printf("  FAIL %s: aligned input %zu is %g / %g, not %g / %g\n",
+                ir.name.c_str(), i, af[i], ad[i], expected, input[i]);
+            ok = false;
+            break;
+        }
+    }
     if (usedFft == shortIr) {
         std::printf("  FAIL %s: FFT path %s for %d taps\n", ir.name.c_str(), usedFft ? "taken" : "not taken", taps);
         ok = false;
@@ -186,6 +221,16 @@ int main(int argc, char **argv) {
         backend, TestFilter::block, input.size(), kMaxRelRms);
     bool ok = true;
     for (const Ir &ir : irs) ok = checkIr(ir, input) && ok;
+    {  // an empty impulse response (a near-silent .wav): silence, no division by zero
+        TestFilter empty;
+        empty.initialize(0);
+        float sum = 0;
+        for (int i = 0; i < 1000; ++i) sum += std::fabs(empty.f(input[size_t(i)]));
+        const bool emptyOk = sum == 0.0f && empty.getAlignedInput() == input[999];
+        empty.destroy();
+        std::printf("  %-4s %-34s taps %5d\n", emptyOk ? "ok" : "FAIL", "empty impulse response", 0);
+        ok = emptyOk && ok;
+    }
 
     const std::vector<float> h = decayingNoise(10000, 99);
     const double direct = samplesPerSecond(h, true, input);
