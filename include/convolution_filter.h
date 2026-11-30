@@ -15,6 +15,10 @@ class ConvolutionFilter : public Filter {
         int getSampleCount() const { return m_sampleCount; }
         float *getImpulseResponse() { return m_impulseResponse; }
 
+        // The last input to f(), delayed by the filter's latency (0 for the direct form, kBlock for the FFT
+        // form), so a dry signal mixed with f()'s output stays aligned with it.
+        float getAlignedInput() const { return m_alignedInput; }
+
     protected:
         float *m_shiftRegister;
         int m_shiftOffset;
@@ -22,8 +26,10 @@ class ConvolutionFilter : public Filter {
         float *m_impulseResponse;
         int m_sampleCount;
 
+        float m_alignedInput = 0;
+
 #if defined(__APPLE__)
-        // nfs-mac: uniformly partitioned FFT convolution (overlap-save, Accelerate vDSP), blocks of kBlock samples.
+        // Uniformly partitioned FFT convolution (overlap-save, Accelerate vDSP), blocks of kBlock samples.
         // The direct form above cost one multiply-add per tap per sample (~29 % of a Viper V10's CPU); this is about
         // 50x less. The output is kBlock samples (2.9 ms) later. Impulse responses under 2 x kBlock taps keep the
         // direct form.
@@ -41,6 +47,25 @@ class ConvolutionFilter : public Filter {
         float m_in[2 * kBlock];  // the previous block, then the block being filled
         float m_out[kBlock];     // the last processed block's output, read out while the next block fills
         float m_accRe[kBlock], m_accIm[kBlock], m_tmp[2 * kBlock];
+#else
+        // The same partitioned FFT convolution elsewhere, with the vendored pocketfft
+        // (dependencies/pocketfft, BSD-3-Clause): same kBlock, partitioning, latency and output scale as above.
+        static constexpr int kBlock = 128;
+        bool prepareFft();
+        void processBlock();
+        void releaseFft();
+        bool m_fftTried = false;
+        bool m_fftReady = false;
+        void *m_fftPlan = nullptr;  // pocketfft::detail::rfftp<float>, real FFT of 2 x kBlock
+        int m_partitions = 0;
+        float *m_hRe = nullptr, *m_hIm = nullptr;  // the IR's partitions' spectra, m_partitions x kBlock (packed)
+        float *m_xRe = nullptr, *m_xIm = nullptr;  // the input blocks' spectra (frequency-domain delay line)
+        int m_fdlPos = 0;
+        int m_pos = 0;
+        float m_in[2 * kBlock];  // the previous block, then the block being filled
+        float m_out[kBlock];     // the last processed block's output, read out while the next block fills
+        float m_accRe[kBlock], m_accIm[kBlock], m_tmp[2 * kBlock];
+        float m_scratch[2 * kBlock];  // pocketfft's work buffer, so processBlock() does not allocate
 #endif
 };
 

@@ -72,7 +72,7 @@ void Synthesizer::initialize(const Parameters &p) {
 
         m_filters[i].antialiasing.setCutoffFrequency(m_audioParameters.inputLowPassCutoff, m_audioSampleRate);
     }
-    m_inputLowPassTarget = m_audioParameters.inputLowPassCutoff;  // nfs-mac
+    m_inputLowPassTarget = m_audioParameters.inputLowPassCutoff;
     m_inputLowPassApplied = m_audioParameters.inputLowPassCutoff;
 
     m_levelingFilter.p_target = m_audioParameters.levelerTarget;
@@ -157,7 +157,7 @@ int Synthesizer::readAudioOutput(int samples, int16_t *buffer) {
                 sizeof(int16_t) * ((size_t)samples - newDataLength));
         }
     }
-    // nfs-mac (from danieljsinclair/engine-sim 6bf893e): wake the render thread as the ring drains, not only at
+    // From danieljsinclair/engine-sim 6bf893e: wake the render thread as the ring drains, not only at
     // endInputBlock, so it refills sooner (fewer underruns).
     m_cv0.notify_one();
 
@@ -174,7 +174,7 @@ void Synthesizer::waitProcessed() {
 }
 
 void Synthesizer::writeInput(const double *data) {
-    // nfs-mac: a new input low-pass cutoff (setAudioParameters) is applied here, on the thread that runs the filter.
+    // A new input low-pass cutoff (setAudioParameters) is applied here, on the thread that runs the filter.
     const float lowPass =
         std::min(m_inputLowPassTarget.load(), 0.4f * m_inputSampleRate);
     if (lowPass != m_inputLowPassApplied) {
@@ -325,9 +325,12 @@ int16_t Synthesizer::renderAudio(int inputSample) {
             v_in = 0;
         }
 
+        // The dry part is delayed by the convolution's latency (kBlock samples on the FFT path), otherwise a
+        // partial mix is comb-filtered
+        const float wet = m_filters[i].convolution.f(v_in);
         const float v =
-            convAmount * m_filters[i].convolution.f(v_in)
-            + (1 - convAmount) * v_in;
+            convAmount * wet
+            + (1 - convAmount) * m_filters[i].convolution.getAlignedInput();
 
         signal += v;
     }

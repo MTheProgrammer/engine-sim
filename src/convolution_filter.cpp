@@ -5,6 +5,10 @@
 
 #if defined(__APPLE__)
 #include <Accelerate/Accelerate.h>
+#else
+#define POCKETFFT_NO_MULTITHREADING
+#define POCKETFFT_CACHE_SIZE 0
+#include "../dependencies/pocketfft/pocketfft_hdronly.h"
 #endif
 
 ConvolutionFilter::ConvolutionFilter() {
@@ -44,11 +48,14 @@ void ConvolutionFilter::destroy() {
     delete[] m_xIm;
     m_hRe = m_hIm = m_xRe = m_xIm = nullptr;
     m_fftTried = m_fftReady = false;
+#else
+    releaseFft();
+    m_fftTried = m_fftReady = false;
 #endif
 }
 
 #if defined(__APPLE__)
-// nfs-mac: called on the first sample (the synthesizer fills the impulse response after initialize()).
+// Called on the first sample (the synthesizer fills the impulse response after initialize()).
 bool ConvolutionFilter::prepareFft() {
     m_fftTried = true;
     if (m_sampleCount < 2 * kBlock) return false;
@@ -79,7 +86,7 @@ bool ConvolutionFilter::prepareFft() {
     return true;
 }
 
-// nfs-mac: one block through every partition (overlap-save: the last kBlock samples of the inverse are valid).
+// One block through every partition (overlap-save: the last kBlock samples of the inverse are valid).
 void ConvolutionFilter::processBlock() {
     constexpr int log2n = 8;
     FFTSetup setup = static_cast<FFTSetup>(m_fftSetup);
@@ -112,13 +119,115 @@ void ConvolutionFilter::processBlock() {
     m_fdlPos = (m_fdlPos + 1) % m_partitions;
     memcpy(m_in, m_in + kBlock, sizeof(float) * kBlock);
 }
+#else
+// The vDSP path above, with pocketfft's real FFT. pocketfft works in place in FFTPACK's half-complex order
+// [r0, r1, i1, ..., r(N/2-1), i(N/2-1), r(N/2)]; the spectra are kept split (re[0] = DC, im[0] = Nyquist, as vDSP
+// packs them) so the multiply-accumulate over partitions is a plain loop the compiler vectorizes. pocketfft is
+// unnormalized: forward 1, inverse N, so the inverse is scaled by 1 / N, N = 2 kBlock. exec() gets m_scratch (a small
+// patch to the vendored header), so nothing is allocated once prepareFft() has run.
+namespace {
+    using RealFft = pocketfft::detail::rfftp<float>;
+
+    void unpackHalfComplex(const float *c, float *re, float *im, int half) {
+        re[0] = c[0];
+        im[0] = c[2 * half - 1];
+        for (int k = 1; k < half; ++k) {
+            re[k] = c[2 * k - 1];
+            im[k] = c[2 * k];
+        }
+    }
+
+    void packHalfComplex(const float *re, const float *im, float *c, int half) {
+        c[0] = re[0];
+        c[2 * half - 1] = im[0];
+        for (int k = 1; k < half; ++k) {
+            c[2 * k - 1] = re[k];
+            c[2 * k] = im[k];
+        }
+    }
+}
+
+// Called on the first sample (the synthesizer fills the impulse response after initialize()).
+bool ConvolutionFilter::prepareFft() {
+    m_fftTried = true;
+    if (m_sampleCount < 2 * kBlock) return false;
+    try {  // on any failure, free what was made and keep the direct form
+        RealFft *plan = new RealFft(2 * kBlock);
+        m_fftPlan = plan;
+        m_partitions = (m_sampleCount + kBlock - 1) / kBlock;
+        const size_t n = size_t(m_partitions) * kBlock;
+        m_hRe = new float[n];
+        m_hIm = new float[n];
+        m_xRe = new float[n]();
+        m_xIm = new float[n]();
+        for (int p = 0; p < m_partitions; ++p) {
+            memset(m_tmp, 0, sizeof m_tmp);
+            const int left = m_sampleCount - p * kBlock;
+            const int count = left < kBlock ? left : kBlock;
+            memcpy(m_tmp, m_impulseResponse + p * kBlock, sizeof(float) * size_t(count));
+            plan->exec(m_tmp, 1.0f, true, m_scratch);
+            unpackHalfComplex(m_tmp, m_hRe + p * kBlock, m_hIm + p * kBlock, kBlock);
+        }
+    } catch (...) {
+        releaseFft();
+        return false;
+    }
+    memset(m_in, 0, sizeof m_in);
+    memset(m_out, 0, sizeof m_out);
+    m_fdlPos = 0;
+    m_pos = 0;
+    return true;
+}
+
+// One block through every partition (overlap-save: the last kBlock samples of the inverse are valid).
+void ConvolutionFilter::processBlock() {
+    const RealFft *plan = static_cast<const RealFft *>(m_fftPlan);
+    memcpy(m_tmp, m_in, sizeof m_tmp);
+    plan->exec(m_tmp, 1.0f, true, m_scratch);
+    unpackHalfComplex(m_tmp, m_xRe + m_fdlPos * kBlock, m_xIm + m_fdlPos * kBlock, kBlock);
+
+    memset(m_accRe, 0, sizeof m_accRe);
+    memset(m_accIm, 0, sizeof m_accIm);
+    float dc = 0, nyquist = 0;
+    for (int p = 0; p < m_partitions; ++p) {
+        const int q = (m_fdlPos - p + m_partitions) % m_partitions;  // the input block p blocks ago
+        const float *xr = m_xRe + q * kBlock, *xi = m_xIm + q * kBlock;
+        const float *hr = m_hRe + p * kBlock, *hi = m_hIm + p * kBlock;
+        dc += xr[0] * hr[0];
+        nyquist += xi[0] * hi[0];
+        for (int k = 1; k < kBlock; ++k) {
+            const float ar = xr[k], ai = xi[k], br = hr[k], bi = hi[k];
+            m_accRe[k] += ar * br - ai * bi;
+            m_accIm[k] += ar * bi + ai * br;
+        }
+    }
+    m_accRe[0] = dc;
+    m_accIm[0] = nyquist;
+    packHalfComplex(m_accRe, m_accIm, m_tmp, kBlock);
+    plan->exec(m_tmp, 1.0f / (2 * kBlock), false, m_scratch);
+    memcpy(m_out, m_tmp + kBlock, sizeof(float) * kBlock);
+
+    m_fdlPos = (m_fdlPos + 1) % m_partitions;
+    memcpy(m_in, m_in + kBlock, sizeof(float) * kBlock);
+}
+
+void ConvolutionFilter::releaseFft() {
+    delete static_cast<RealFft *>(m_fftPlan);
+    m_fftPlan = nullptr;
+    delete[] m_hRe;
+    delete[] m_hIm;
+    delete[] m_xRe;
+    delete[] m_xIm;
+    m_hRe = m_hIm = m_xRe = m_xIm = nullptr;
+    m_partitions = 0;
+}
 #endif
 
 float ConvolutionFilter::f(float sample) {
-#if defined(__APPLE__)
     if (!m_fftTried) m_fftReady = prepareFft();
-    if (m_fftReady) {  // nfs-mac: the FFT form (kBlock samples of latency)
+    if (m_fftReady) {  // the FFT form (kBlock samples of latency)
         m_in[kBlock + m_pos] = sample;
+        m_alignedInput = m_in[m_pos];  // the input kBlock samples ago
         const float result = m_out[m_pos];
         if (++m_pos == kBlock) {
             processBlock();
@@ -126,7 +235,9 @@ float ConvolutionFilter::f(float sample) {
         }
         return result;
     }
-#endif
+    m_alignedInput = sample;
+    if (m_sampleCount <= 0) return 0;  // an empty impulse response (the % below would divide by zero)
+
     m_shiftRegister[m_shiftOffset] = sample;
 
     float result = 0;
