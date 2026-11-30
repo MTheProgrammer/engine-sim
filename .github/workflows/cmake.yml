@@ -41,9 +41,14 @@ jobs:
         key: boost-${{env.BOOST_VERSION}}
 
     # Actual install step (only runs if the cache is empty)
-    - name: Install boost
+    - name: Create the boost directory
       if: steps.cache-boost.outputs.cache-hit != 'true'
-      uses: MarkusJx/install-boost@v2.3.0
+      run: New-Item -ItemType Directory -Force -Path "${{env.BOOST_PATH}}"
+
+    - name: Install boost
+      id: install-boost
+      if: steps.cache-boost.outputs.cache-hit != 'true'
+      uses: MarkusJx/install-boost@v2.6.0
       with:
         # Set the boost version (required)
         boost_version: ${{env.BOOST_VERSION}}
@@ -59,7 +64,8 @@ jobs:
       # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
       run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
       env:
-        BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT }}
+        # the install step's output, or (on a cache hit, when it is skipped) where it installs: <dir>/boost/boost
+        BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT || format('{0}boost/boost', env.BOOST_PATH) }}
 
 
     - name: Build
