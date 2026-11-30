@@ -1,5 +1,6 @@
 #include "../include/exhaust_system.h"
 
+#include "../include/turbocharger.h"
 #include "../include/units.h"
 
 ExhaustSystem::ExhaustSystem() {
@@ -13,6 +14,7 @@ ExhaustSystem::ExhaustSystem() {
     m_flow = 0;
     m_index = -1;
     m_impulseResponse = nullptr;
+    m_turbocharger = nullptr;
 }
 
 ExhaustSystem::~ExhaustSystem() {
@@ -75,6 +77,9 @@ void ExhaustSystem::process(double dt) {
     flowParams.k_flow = m_outletFlowRate;
 
     m_flow = m_system.flow(flowParams);
+    if (m_turbocharger != nullptr && m_flow < 0) {
+        m_turbocharger->addExhaust(-m_flow, m_system.temperature());  // the gas leaving the collector
+    }
 
     m_system.dissipateExcessVelocity();
     m_system.updateVelocity(dt, m_velocityDecay);

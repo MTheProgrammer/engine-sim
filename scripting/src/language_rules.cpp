@@ -13,6 +13,7 @@
 #include "../include/vehicle_node.h"
 #include "../include/transmission_node.h"
 #include "../include/throttle_nodes.h"
+#include "../include/turbocharger_node.h"
 
 es_script::LanguageRules::LanguageRules() {
     /* void */
@@ -58,6 +59,8 @@ void es_script::LanguageRules::registerBuiltinNodeTypes() {
         "__engine_sim__intake_channel", &es_script::ObjectChannel::IntakeChannel);
     registerBuiltinType<piranha::ChannelNode>(
         "__engine_sim__exhaust_system_channel", &es_script::ObjectChannel::ExhaustSystemChannel);
+    registerBuiltinType<piranha::ChannelNode>(
+        "__engine_sim__turbocharger_channel", &es_script::ObjectChannel::TurbochargerChannel);
     registerBuiltinType<piranha::ChannelNode>(
         "__engine_sim__ignition_module_channel", &es_script::ObjectChannel::IgnitionModuleChannel);
     registerBuiltinType<piranha::ChannelNode>(
@@ -159,6 +162,7 @@ void es_script::LanguageRules::registerBuiltinNodeTypes() {
     registerBuiltinType<CylinderHeadNode>("__engine_sim__cylinder_head");
     registerBuiltinType<CamshaftNode>("__engine_sim__camshaft");
     registerBuiltinType<ExhaustSystemNode>("__engine_sim__exhaust_system");
+    registerBuiltinType<TurbochargerNode>("__engine_sim__turbocharger");
     registerBuiltinType<IntakeNode>("__engine_sim__intake");
     registerBuiltinType<IgnitionModuleNode>("__engine_sim__ignition_module");
     registerBuiltinType<IgnitionWireNode>("__engine_sim__ignition_wire");

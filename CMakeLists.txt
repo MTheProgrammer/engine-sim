@@ -80,6 +80,8 @@ add_library(engine-sim STATIC
     src/standard_valvetrain.cpp
     src/starter_motor.cpp
     src/synthesizer.cpp
+    src/turbo_sound.cpp
+    src/turbocharger.cpp
     src/throttle.cpp
     src/transmission.cpp
     src/utilities.cpp
@@ -124,6 +126,8 @@ add_library(engine-sim STATIC
     include/standard_valvetrain.h
     include/starter_motor.h
     include/synthesizer.h
+    include/turbo_sound.h
+    include/turbocharger.h
     include/throttle.h
     include/transmission.h
     include/units.h
@@ -166,6 +170,7 @@ if (PIRANHA_ENABLED)
         scripting/include/engine_node.h
         scripting/include/engine_sim.h
         scripting/include/exhaust_system_node.h
+        scripting/include/turbocharger_node.h
         scripting/include/intake_node.h
         scripting/include/function_node.h
         scripting/include/ignition_module_node.h

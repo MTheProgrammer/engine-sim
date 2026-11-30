@@ -6,6 +6,8 @@
 #include "gas_system.h"
 #include "impulse_response.h"
 
+class Turbocharger;
+
 class ExhaustSystem : public Part {
     friend class Engine;
 
@@ -42,11 +44,16 @@ class ExhaustSystem : public Part {
 
         inline GasSystem *getSystem() { return &m_system; }
 
+        // The turbocharger this exhaust drives (several exhaust systems may share one), or none.
+        inline void setTurbocharger(Turbocharger *turbocharger) { m_turbocharger = turbocharger; }
+        inline Turbocharger *getTurbocharger() const { return m_turbocharger; }
+
     protected:
         GasSystem m_atmosphere;
         GasSystem m_system;
 
         ImpulseResponse *m_impulseResponse;
+        Turbocharger *m_turbocharger;
 
         double m_length;
         double m_primaryTubeLength;

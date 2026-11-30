@@ -5,6 +5,7 @@
 
 #include "engine_context.h"
 #include "impulse_response_node.h"
+#include "turbocharger_node.h"
 
 #include "engine_sim.h"
 
@@ -15,12 +16,17 @@ namespace es_script {
         ExhaustSystemNode() { /* void */ }
         virtual ~ExhaustSystemNode() { /* void */ }
 
+        TurbochargerNode *getTurbocharger() const { return m_turbocharger; }
+
         ExhaustSystem *generate(EngineContext *context) {
             ExhaustSystem *exhaust = context->getExhaust(this);
             ExhaustSystem::Parameters parameters = m_parameters;
             parameters.impulseResponse = m_impulseResponse->generate(context);
 
             exhaust->initialize(parameters);
+            if (m_turbocharger != nullptr && m_turbocharger->isEnabled()) {
+                exhaust->setTurbocharger(context->getTurbocharger(m_turbocharger));
+            }
 
             return exhaust;
         }
@@ -35,6 +41,7 @@ namespace es_script {
             addInput("audio_volume", &m_parameters.audioVolume);
             addInput("velocity_decay", &m_parameters.velocityDecay);
             addInput("impulse_response", &m_impulseResponse, InputTarget::Type::Object);
+            addInput("turbo", &m_turbocharger, InputTarget::Type::Object);
 
             ObjectReferenceNode<ExhaustSystemNode>::registerInputs();
         }
@@ -47,6 +54,7 @@ namespace es_script {
         }
 
         ImpulseResponseNode *m_impulseResponse = nullptr;
+        TurbochargerNode *m_turbocharger = nullptr;
         ExhaustSystem::Parameters m_parameters;
     };
 

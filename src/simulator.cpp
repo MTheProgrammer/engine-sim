@@ -216,8 +216,12 @@ void Simulator::initializeSynthesizer() {
     synthParams.audioSampleRate = 44100;
     synthParams.inputBufferSize = 44100;
     synthParams.inputChannelCount = m_engine->getExhaustSystemCount();
+    synthParams.turboCount = m_engine->getTurbochargerCount();
     synthParams.inputSampleRate = static_cast<float>(getSimulationFrequency());
     m_synthesizer.initialize(synthParams);
+    for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
+        m_synthesizer.initializeTurbo(i, m_engine->getTurbocharger(i)->getParameters().whineFrequency);
+    }
 }
 
 void Simulator::simulateStep_() {
