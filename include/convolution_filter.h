@@ -15,7 +15,7 @@ class ConvolutionFilter : public Filter {
         int getSampleCount() const { return m_sampleCount; }
         float *getImpulseResponse() { return m_impulseResponse; }
 
-        // nfs-mac: the last input to f(), delayed by the filter's latency (0 for the direct form, kBlock for the FFT
+        // The last input to f(), delayed by the filter's latency (0 for the direct form, kBlock for the FFT
         // form), so a dry signal mixed with f()'s output stays aligned with it.
         float getAlignedInput() const { return m_alignedInput; }
 
@@ -29,7 +29,7 @@ class ConvolutionFilter : public Filter {
         float m_alignedInput = 0;
 
 #if defined(__APPLE__)
-        // nfs-mac: uniformly partitioned FFT convolution (overlap-save, Accelerate vDSP), blocks of kBlock samples.
+        // Uniformly partitioned FFT convolution (overlap-save, Accelerate vDSP), blocks of kBlock samples.
         // The direct form above cost one multiply-add per tap per sample (~29 % of a Viper V10's CPU); this is about
         // 50x less. The output is kBlock samples (2.9 ms) later. Impulse responses under 2 x kBlock taps keep the
         // direct form.
@@ -48,7 +48,7 @@ class ConvolutionFilter : public Filter {
         float m_out[kBlock];     // the last processed block's output, read out while the next block fills
         float m_accRe[kBlock], m_accIm[kBlock], m_tmp[2 * kBlock];
 #else
-        // nfs-mac: the same partitioned FFT convolution elsewhere, with the vendored pocketfft
+        // The same partitioned FFT convolution elsewhere, with the vendored pocketfft
         // (dependencies/pocketfft, BSD-3-Clause): same kBlock, partitioning, latency and output scale as above.
         static constexpr int kBlock = 128;
         bool prepareFft();

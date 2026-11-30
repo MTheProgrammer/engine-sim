@@ -33,7 +33,7 @@ namespace es_script {
         static Output *output();
 
         void initialize();
-        // nfs-mac: resolve imports without the working directory (an absolute directory searched after the
+        // Resolve imports without the working directory (an absolute directory searched after the
         // importing file's own), and write the error log to a chosen file; the host process need not chdir.
         void addSearchPath(const std::string &path);
         void setErrorLogPath(const std::string &path) { m_errorLogPath = path; }

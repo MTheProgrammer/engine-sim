@@ -55,7 +55,7 @@ void ConvolutionFilter::destroy() {
 }
 
 #if defined(__APPLE__)
-// nfs-mac: called on the first sample (the synthesizer fills the impulse response after initialize()).
+// Called on the first sample (the synthesizer fills the impulse response after initialize()).
 bool ConvolutionFilter::prepareFft() {
     m_fftTried = true;
     if (m_sampleCount < 2 * kBlock) return false;
@@ -86,7 +86,7 @@ bool ConvolutionFilter::prepareFft() {
     return true;
 }
 
-// nfs-mac: one block through every partition (overlap-save: the last kBlock samples of the inverse are valid).
+// One block through every partition (overlap-save: the last kBlock samples of the inverse are valid).
 void ConvolutionFilter::processBlock() {
     constexpr int log2n = 8;
     FFTSetup setup = static_cast<FFTSetup>(m_fftSetup);
@@ -120,7 +120,7 @@ void ConvolutionFilter::processBlock() {
     memcpy(m_in, m_in + kBlock, sizeof(float) * kBlock);
 }
 #else
-// nfs-mac: the vDSP path above, with pocketfft's real FFT. pocketfft works in place in FFTPACK's half-complex order
+// The vDSP path above, with pocketfft's real FFT. pocketfft works in place in FFTPACK's half-complex order
 // [r0, r1, i1, ..., r(N/2-1), i(N/2-1), r(N/2)]; the spectra are kept split (re[0] = DC, im[0] = Nyquist, as vDSP
 // packs them) so the multiply-accumulate over partitions is a plain loop the compiler vectorizes. pocketfft is
 // unnormalized: forward 1, inverse N, so the inverse is scaled by 1 / N, N = 2 kBlock. exec() gets m_scratch (a small
@@ -147,7 +147,7 @@ namespace {
     }
 }
 
-// nfs-mac: called on the first sample (the synthesizer fills the impulse response after initialize()).
+// Called on the first sample (the synthesizer fills the impulse response after initialize()).
 bool ConvolutionFilter::prepareFft() {
     m_fftTried = true;
     if (m_sampleCount < 2 * kBlock) return false;
@@ -179,7 +179,7 @@ bool ConvolutionFilter::prepareFft() {
     return true;
 }
 
-// nfs-mac: one block through every partition (overlap-save: the last kBlock samples of the inverse are valid).
+// One block through every partition (overlap-save: the last kBlock samples of the inverse are valid).
 void ConvolutionFilter::processBlock() {
     const RealFft *plan = static_cast<const RealFft *>(m_fftPlan);
     memcpy(m_tmp, m_in, sizeof m_tmp);
@@ -225,7 +225,7 @@ void ConvolutionFilter::releaseFft() {
 
 float ConvolutionFilter::f(float sample) {
     if (!m_fftTried) m_fftReady = prepareFft();
-    if (m_fftReady) {  // nfs-mac: the FFT form (kBlock samples of latency)
+    if (m_fftReady) {  // the FFT form (kBlock samples of latency)
         m_in[kBlock + m_pos] = sample;
         m_alignedInput = m_in[m_pos];  // the input kBlock samples ago
         const float result = m_out[m_pos];
@@ -236,7 +236,7 @@ float ConvolutionFilter::f(float sample) {
         return result;
     }
     m_alignedInput = sample;
-    if (m_sampleCount <= 0) return 0;  // nfs-mac: an empty impulse response (the % below would divide by zero)
+    if (m_sampleCount <= 0) return 0;  // an empty impulse response (the % below would divide by zero)
 
     m_shiftRegister[m_shiftOffset] = sample;
 
