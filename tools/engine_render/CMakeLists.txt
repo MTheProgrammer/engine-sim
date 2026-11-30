@@ -2,6 +2,7 @@
 # embedding host does), plays a throttle/rpm scenario and writes the synthesizer's output to a WAV file. Deterministic:
 # the audio is rendered on the simulation thread, so two runs of the same build give the same samples.
 # Needs bison >= 3.2 and flex (piranha's parser is generated) and the submodules (git submodule update --init).
+# macOS ships bison 2.3: brew install bison, then add -DBISON_EXECUTABLE=$(brew --prefix bison)/bin/bison.
 # From this directory (CXX picks the compiler, e.g. CXX=clang++-18):
 #   cmake --preset release && cmake --build --preset release
 #   ../../build/engine_render/release/engine_render engines/atg-video-2/03_2jz.mr out.wav
@@ -69,6 +70,9 @@ else ()
 endif ()
 find_package(Threads REQUIRED)
 target_link_libraries(engine_sim_headless PUBLIC Threads::Threads)
+if (APPLE)
+    target_link_libraries(engine_sim_headless PUBLIC "-framework Accelerate")  # ConvolutionFilter's FFT path
+endif ()
 
 add_executable(engine_render main.cpp)
 target_compile_definitions(engine_render PRIVATE
