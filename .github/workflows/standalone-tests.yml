@@ -1,0 +1,105 @@
+name: Standalone tests
+
+# Builds and runs the standalone test targets, each on its own (no app, no submodules):
+#   tools/convolution_test: ConvolutionFilter's FFT path against the direct form, no allocation in f(), speed
+#   tools/turbo_test: the turbocharger model (spool, wastegate, blow-off, surge) and its synthesis
+# Linux treats the strict warnings (cmake/Warnings.cmake) as errors and also runs AddressSanitizer +
+# UndefinedBehaviorSanitizer; macOS covers the Accelerate (vDSP) path and Windows MSVC, with warnings reported only.
+# A Linux job also builds tools/engine_render (simulator + script compiler, headless) and renders two engines.
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [ convolution_test, turbo_test ]
+        cxx: [ clang++-18, g++ ]
+        preset: [ release, asan ]
+    name: linux ${{ matrix.test }} ${{ matrix.cxx }} ${{ matrix.preset }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install ninja
+      run: sudo apt-get update && sudo apt-get install -y ninja-build
+    - name: Configure
+      working-directory: tools/${{ matrix.test }}
+      run: cmake --preset ${{ matrix.preset }} -DENGINE_SIM_WERROR=ON
+      env:
+        CXX: ${{ matrix.cxx }}
+    - name: Build
+      working-directory: tools/${{ matrix.test }}
+      run: cmake --build --preset ${{ matrix.preset }}
+    - name: Test
+      working-directory: tools/${{ matrix.test }}
+      run: ctest --preset ${{ matrix.preset }}
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    continue-on-error: true  # hosted macOS runners are sometimes not available at all
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [ convolution_test, turbo_test ]
+    name: macos ${{ matrix.test }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install ninja
+      run: brew install ninja
+    - name: Configure
+      working-directory: tools/${{ matrix.test }}
+      run: cmake --preset release
+    - name: Build
+      working-directory: tools/${{ matrix.test }}
+      run: cmake --build --preset release
+    - name: Test
+      working-directory: tools/${{ matrix.test }}
+      run: ctest --preset release
+
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [ convolution_test, turbo_test ]
+    name: windows ${{ matrix.test }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Configure
+      run: cmake -S tools/${{ matrix.test }} -B build/${{ matrix.test }}/msvc
+    - name: Build
+      run: cmake --build build/${{ matrix.test }}/msvc --config Release
+    - name: Test
+      run: ctest --test-dir build/${{ matrix.test }}/msvc -C Release --output-on-failure --verbose
+
+  engine-render:
+    runs-on: ubuntu-24.04
+    name: linux engine_render
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+    - name: Install ninja, bison, flex (with FlexLexer.h)
+      run: sudo apt-get update && sudo apt-get install -y ninja-build bison flex libfl-dev
+    - name: Configure
+      working-directory: tools/engine_render
+      run: cmake --preset release -DENGINE_SIM_WERROR=ON
+      env:
+        CXX: clang++-18
+    - name: Build
+      working-directory: tools/engine_render
+      run: cmake --build --preset release
+    - name: Render the 2JZ and the 2JZ-GTE
+      run: |
+        build/engine_render/release/engine_render engines/atg-video-2/03_2jz.mr build/2jz.wav --scenario idle
+        build/engine_render/release/engine_render engines/atg-video-2/03_2jz_gte.mr build/2jz_gte.wav

@@ -1,5 +1,6 @@
 #include "../include/synthesizer.h"
 
+#include "../include/turbocharger.h"
 #include "../include/utilities.h"
 
 #include <algorithm>
@@ -55,6 +56,21 @@ void Synthesizer::initialize(const Parameters &p) {
         m_inputChannels[i].data.initialize(p.inputBufferSize);
     }
 
+    m_turboCount = p.turboCount;
+    m_controlChannelCount = p.turboCount * Turbocharger::ControlCount;
+    if (m_controlChannelCount > 0) {
+        m_controlChannels = new InputChannel[m_controlChannelCount];
+        for (int i = 0; i < m_controlChannelCount; ++i) {
+            m_controlChannels[i].transferBuffer = new float[p.inputBufferSize];
+            m_controlChannels[i].data.initialize(p.inputBufferSize);
+        }
+        m_turboSounds = new TurboSound[m_turboCount];
+        for (int i = 0; i < m_turboCount; ++i) {
+            m_turboSounds[i].initialize(Turbocharger::Parameters().whineFrequency, m_audioSampleRate,
+                static_cast<uint32_t>(i + 1));
+        }
+    }
+
     m_filters = new ProcessingFilters[p.inputChannelCount];
     for (int i = 0; i < p.inputChannelCount; ++i) {
         m_filters[i].airNoiseLowPass.setCutoffFrequency(
@@ -106,6 +122,10 @@ void Synthesizer::initializeImpulseResponse(
     }
 }
 
+void Synthesizer::initializeTurbo(int index, double whineFrequency) {
+    m_turboSounds[index].initialize(whineFrequency, m_audioSampleRate, static_cast<uint32_t>(index + 1));
+}
+
 void Synthesizer::startAudioRenderingThread() {
     m_run = true;
     m_thread = new std::thread(&Synthesizer::audioRenderingThread, this);
@@ -138,6 +158,17 @@ void Synthesizer::destroy() {
     m_filters = nullptr;
 
     m_inputChannelCount = 0;
+
+    for (int i = 0; i < m_controlChannelCount; ++i) {
+        m_controlChannels[i].data.destroy();
+        delete[] m_controlChannels[i].transferBuffer;
+    }
+    delete[] m_controlChannels;
+    delete[] m_turboSounds;
+    m_controlChannels = nullptr;
+    m_turboSounds = nullptr;
+    m_controlChannelCount = 0;
+    m_turboCount = 0;
 }
 
 int Synthesizer::readAudioOutput(int samples, int16_t *buffer) {
@@ -209,6 +240,21 @@ void Synthesizer::writeInput(const double *data) {
         m_inputChannels[i].lastInputSample = data[i];
     }
 
+    // Turbo controls: the same resampling, unfiltered (they follow data[] after the inputs).
+    for (int i = 0; i < m_controlChannelCount; ++i) {
+        RingBuffer<float> &buffer = m_controlChannels[i].data;
+        const double value = data[m_inputChannelCount + i];
+        const double lastInputSample = m_controlChannels[i].lastInputSample;
+        const double distance = inputDistance(m_inputWriteOffset, m_lastInputSampleOffset);
+        double s = inputDistance(buffer.writeIndex(), m_lastInputSampleOffset);
+        for (; s <= distance; s += 1.0) {
+            if (s >= m_inputBufferSize) s -= m_inputBufferSize;
+            const double f = s / distance;
+            buffer.write(static_cast<float>(lastInputSample * (1 - f) + value * f));
+        }
+        m_controlChannels[i].lastInputSample = value;
+    }
+
     m_lastInputSampleOffset = m_inputWriteOffset;
 }
 
@@ -217,6 +263,9 @@ void Synthesizer::endInputBlock() {
 
     for (int i = 0; i < m_inputChannelCount; ++i) {
         m_inputChannels[i].data.removeBeginning(m_inputSamplesRead);
+    }
+    for (int i = 0; i < m_controlChannelCount; ++i) {
+        m_controlChannels[i].data.removeBeginning(m_inputSamplesRead);
     }
 
     if (m_inputChannelCount != 0) {
@@ -253,6 +302,9 @@ void Synthesizer::renderAudio() {
 
     for (int i = 0; i < m_inputChannelCount; ++i) {
         m_inputChannels[i].data.read(n, m_inputChannels[i].transferBuffer);
+    }
+    for (int i = 0; i < m_controlChannelCount; ++i) {
+        m_controlChannels[i].data.read(n, m_controlChannels[i].transferBuffer);
     }
     
     m_inputSamplesRead = n;
@@ -321,7 +373,7 @@ int16_t Synthesizer::renderAudio(int inputSample) {
         float v_in =
             f_p * dF_F_mix
             + f * r_mixed * (1 - dF_F_mix);
-        if (fpclassify(v_in) == FP_SUBNORMAL) {
+        if (std::fpclassify(v_in) == FP_SUBNORMAL) {
             v_in = 0;
         }
 
@@ -338,7 +390,25 @@ int16_t Synthesizer::renderAudio(int inputSample) {
     signal = m_antialiasing.fast_f(signal);
 
     m_levelingFilter.p_target = m_audioParameters.levelerTarget;
-    const float v_leveled = m_levelingFilter.f(signal) * m_audioParameters.volume;
+    float v_leveled = m_levelingFilter.f(signal) * m_audioParameters.volume;
+
+    // Turbos join after the leveler, so the engine's gain doesn't pump on a whine or a blow-off; with a turbo the
+    // engine leaves some headroom for it. Without one the output is unchanged.
+    if (m_turboCount > 0) {
+        constexpr float EngineShare = 0.75f;
+        constexpr float TurboShare = 0.35f;
+        float turbo = 0;
+        float controls[Turbocharger::ControlCount];
+        for (int t = 0; t < m_turboCount; ++t) {
+            for (int k = 0; k < Turbocharger::ControlCount; ++k) {
+                controls[k] = m_controlChannels[t * Turbocharger::ControlCount + k].transferBuffer[inputSample];
+            }
+            turbo += m_turboSounds[t].render(controls);
+        }
+        v_leveled = EngineShare * v_leveled
+            + TurboShare * turbo * m_audioParameters.levelerTarget * m_audioParameters.volume;
+    }
+
     int r_int = std::lround(v_leveled);
     if (r_int > INT16_MAX) {
         r_int = INT16_MAX;

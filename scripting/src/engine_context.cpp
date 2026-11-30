@@ -73,6 +73,15 @@ ExhaustSystem *es_script::EngineContext::getExhaust(ExhaustSystemNode *exhaust) 
     else return nullptr;
 }
 
+void es_script::EngineContext::addTurbocharger(TurbochargerNode *node, Turbocharger *turbocharger) {
+    m_turbochargers[node] = turbocharger;
+}
+
+Turbocharger *es_script::EngineContext::getTurbocharger(TurbochargerNode *node) const {
+    auto it = m_turbochargers.find(node);
+    return (it != m_turbochargers.end()) ? it->second : nullptr;
+}
+
 void es_script::EngineContext::addFunction(FunctionNode *node, Function *function) {
     m_functions[node] = function;
 }

@@ -48,7 +48,23 @@ namespace es_script {
             parameters.exhaustSystemCount = (int)exhaustSystems.size();
             parameters.intakeCount = (int)intakes.size();
             parameters.throttle = m_throttle->generate();
+
+            std::set<TurbochargerNode *> turbochargers;
+            for (ExhaustSystemNode *exhaust : exhaustSystems) {
+                TurbochargerNode *turbo = exhaust->getTurbocharger();
+                if (turbo != nullptr && turbo->isEnabled()) turbochargers.insert(turbo);
+            }
+            parameters.turbochargerCount = (int)turbochargers.size();
             engine->initialize(parameters);
+
+            {
+                int i = 0;
+                for (TurbochargerNode *node : turbochargers) {
+                    Turbocharger *turbo = engine->getTurbocharger(i++);
+                    turbo->initialize(node->getParameters());
+                    context.addTurbocharger(node, turbo);
+                }
+            }
 
             {
                 int i = 0;

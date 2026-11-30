@@ -8,6 +8,7 @@
 #include "jitter_filter.h"
 #include "ring_buffer.h"
 #include "butterworth_low_pass_filter.h"
+#include "turbo_sound.h"
 
 #include <cinttypes>
 #include <thread>
@@ -35,6 +36,7 @@ class Synthesizer {
 
         struct Parameters {
             int inputChannelCount = 1;
+            int turboCount = 0;  // each adds Turbocharger::ControlCount control values to writeInput()'s data
             int inputBufferSize = 1024;
             int audioBufferSize = 44100;
             float inputSampleRate = 10000;
@@ -67,6 +69,7 @@ class Synthesizer {
             unsigned int samples,
             float volume,
             int index);
+        void initializeTurbo(int index, double whineFrequency);
         void startAudioRenderingThread();
         void endAudioRenderingThread();
         void destroy();
@@ -99,6 +102,10 @@ class Synthesizer {
         ButterworthLowPassFilter<float> m_antialiasing;
         LevelingFilter m_levelingFilter;
         InputChannel *m_inputChannels;
+        InputChannel *m_controlChannels = nullptr;  // turbo controls, resampled like the inputs but not filtered
+        int m_controlChannelCount = 0;
+        TurboSound *m_turboSounds = nullptr;
+        int m_turboCount = 0;
         AudioParameters m_audioParameters;
         int m_inputChannelCount;
         int m_inputBufferSize;

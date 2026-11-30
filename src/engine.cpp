@@ -25,6 +25,8 @@ Engine::Engine() {
     m_cylinderCount = 0;
     m_intakeCount = 0;
     m_exhaustSystemCount = 0;
+    m_turbochargers = nullptr;
+    m_turbochargerCount = 0;
     m_starterSpeed = 0;
     m_starterTorque = 0;
     m_dynoMinSpeed = 0;
@@ -58,6 +60,7 @@ void Engine::initialize(const Parameters &params) {
     m_cylinderBankCount = params.cylinderBanks;
     m_exhaustSystemCount = params.exhaustSystemCount;
     m_intakeCount = params.intakeCount;
+    m_turbochargerCount = params.turbochargerCount;
     m_starterTorque = params.starterTorque;
     m_starterSpeed = params.starterSpeed;
     m_dynoMinSpeed = params.dynoMinSpeed;
@@ -79,9 +82,14 @@ void Engine::initialize(const Parameters &params) {
     m_exhaustSystems = new ExhaustSystem[m_exhaustSystemCount];
     m_intakes = new Intake[m_intakeCount];
     m_combustionChambers = new CombustionChamber[m_cylinderCount];
+    m_turbochargers = (m_turbochargerCount > 0) ? new Turbocharger[m_turbochargerCount] : nullptr;
 
     for (int i = 0; i < m_exhaustSystemCount; ++i) {
         m_exhaustSystems[i].m_index = i;
+    }
+
+    for (int i = 0; i < m_turbochargerCount; ++i) {
+        m_turbochargers[i].setIndex(i);
     }
 
     for (int i = 0; i < m_cylinderCount; ++i) {
@@ -119,6 +127,7 @@ void Engine::destroy() {
     if (m_exhaustSystems != nullptr) delete[] m_exhaustSystems;
     if (m_intakes != nullptr) delete[] m_intakes;
     if (m_combustionChambers != nullptr) delete[] m_combustionChambers;
+    if (m_turbochargers != nullptr) delete[] m_turbochargers;
 
     m_crankshafts = nullptr;
     m_cylinderBanks = nullptr;
@@ -128,6 +137,8 @@ void Engine::destroy() {
     m_exhaustSystems = nullptr;
     m_intakes = nullptr;
     m_combustionChambers = nullptr;
+    m_turbochargers = nullptr;
+    m_turbochargerCount = 0;
     m_throttle = nullptr;
 }
 

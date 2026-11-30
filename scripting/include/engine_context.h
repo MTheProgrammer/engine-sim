@@ -18,6 +18,7 @@ namespace es_script {
     class ImpulseResponseNode;
     class ValvetrainNode;
     class ConnectingRodNode;
+    class TurbochargerNode;
 
     class EngineContext {
     public:
@@ -38,6 +39,9 @@ namespace es_script {
 
         void addExhaust(ExhaustSystemNode *node, ExhaustSystem *exhaust);
         ExhaustSystem *getExhaust(ExhaustSystemNode *exhaust) const;
+
+        void addTurbocharger(TurbochargerNode *node, Turbocharger *turbocharger);
+        Turbocharger *getTurbocharger(TurbochargerNode *node) const;
 
         void addFunction(FunctionNode *node, Function *function);
         Function *getFunction(FunctionNode *node) const;
@@ -63,6 +67,7 @@ namespace es_script {
         std::map<CylinderBankNode *, CylinderBank *> m_banks;
         std::map<ExhaustSystemNode *, ExhaustSystem *> m_exhaustSystems;
         std::map<IntakeNode *, Intake *> m_intakes;
+        std::map<TurbochargerNode *, Turbocharger *> m_turbochargers;
         std::map<FunctionNode *, Function *> m_functions;
         std::map<ImpulseResponseNode *, ImpulseResponse *> m_impulseResponses;
         std::map<RodJournalNode *, int> m_rodJournals;

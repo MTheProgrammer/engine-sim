@@ -240,7 +240,8 @@ void PistonEngineSimulator::placeAndInitialize() {
 
     m_engine->getIgnitionModule()->reset();
 
-    m_exhaustFlowStagingBuffer = new double[m_engine->getExhaustSystemCount()];
+    m_exhaustFlowStagingBuffer = new double[
+        m_engine->getExhaustSystemCount() + m_engine->getTurbochargerCount() * Turbocharger::ControlCount];
 }
 
 void PistonEngineSimulator::placeCylinder(int i) {
@@ -329,6 +330,11 @@ void PistonEngineSimulator::simulateStep_() {
         }
     }
 
+    const double throttleOpening = 1.0 - m_engine->getThrottle();
+    for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
+        m_engine->getTurbocharger(i)->process(timestep, throttleOpening);
+    }
+
     im->resetIgnitionEvents();
 }
 
@@ -415,6 +421,11 @@ void PistonEngineSimulator::writeToSynthesizer() {
             head->getSoundAttenuation(piston->getCylinderIndex())
             * (exhaustSystem->getAudioVolume() * delayedExhaustPulse / cylinderCount)
             * (1 / (exhaustLength * exhaustLength));
+    }
+
+    for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
+        m_engine->getTurbocharger(i)->getControls(
+            m_exhaustFlowStagingBuffer + exhaustSystemCount + i * Turbocharger::ControlCount);
     }
 
     synthesizer().writeInput(m_exhaustFlowStagingBuffer);
