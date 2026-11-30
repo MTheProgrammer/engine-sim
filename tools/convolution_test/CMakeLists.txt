@@ -1,7 +1,8 @@
 # Standalone check of ConvolutionFilter's FFT path against its direct form (correctness and speed).
-#   cmake -S tools/convolution_test -B build/convolution_test -G Ninja \
-#         -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=Release
-#   ninja -C build/convolution_test && build/convolution_test/convolution_test
+# From this directory (CXX picks the compiler, e.g. CXX=clang++-18):
+#   cmake --preset release && cmake --build --preset release && ctest --preset release
+#   cmake --preset asan    && cmake --build --preset asan    && ctest --preset asan     (AddressSanitizer + UBSan)
+# -DENGINE_SIM_WERROR=ON makes the strict warnings (../../cmake/Warnings.cmake) errors, as CI does.
 cmake_minimum_required(VERSION 3.16)
 project(convolution_test CXX)
 
@@ -12,6 +13,7 @@ if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif ()
 
 set(ENGINE_SIM_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+include(${ENGINE_SIM_ROOT}/cmake/Warnings.cmake)
 
 add_executable(convolution_test
     main.cpp
@@ -20,10 +22,9 @@ add_executable(convolution_test
 )
 target_compile_definitions(convolution_test PRIVATE
     ENGINE_SIM_ASSETS_DIR="${ENGINE_SIM_ROOT}/assets")
-if (MSVC)
-    target_compile_options(convolution_test PRIVATE $<$<CONFIG:Release>:/O2>)
-else ()
-    target_compile_options(convolution_test PRIVATE -Wall -Wextra $<$<CONFIG:Release>:-O3>)
+target_link_libraries(convolution_test PRIVATE engine_sim_warnings)
+if (NOT MSVC)
+    target_compile_options(convolution_test PRIVATE $<$<CONFIG:Release>:-O3>)
 endif ()
 if (APPLE)
     target_link_libraries(convolution_test PRIVATE "-framework Accelerate")
