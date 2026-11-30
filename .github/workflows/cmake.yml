@@ -59,6 +59,10 @@ jobs:
         # Set the toolset
         toolset: msvc
 
+    # The scripting submodule (piranha) generates its parser at configure time: find_package(FLEX/BISON REQUIRED)
+    - name: Install flex and bison
+      run: choco install winflexbison3 --no-progress -y
+
     - name: Configure CMake
       # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
       # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
