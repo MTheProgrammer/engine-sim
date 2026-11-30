@@ -99,7 +99,7 @@ float TurboSound::render(const float *c) {
     const float whoosh = m_whoosh.f(n) * 0.5f * std::max(c[Turbocharger::Whoosh], 0.0f);
 
     // Blow-off: a band of hiss as the charge vents.
-    const float blowOff = m_blowOffHigh.f(m_blowOff.f(n)) * 1.2f * std::max(c[Turbocharger::BlowOff], 0.0f);
+    const float blowOff = m_blowOffHigh.f(m_blowOff.f(n)) * 0.9f * std::max(c[Turbocharger::BlowOff], 0.0f);
 
     // Flutter: the compressor surging, noise chopped at the surge rate.
     m_flutterPhase += static_cast<double>(std::max(c[Turbocharger::FlutterRate], 1.0f))

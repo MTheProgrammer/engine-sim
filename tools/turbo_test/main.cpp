@@ -132,9 +132,11 @@ int main(int argc, char **argv) {
     const std::string outDir = argc > 1 ? argv[1] : ".";
     std::printf("Turbocharger model\n");
 
-    {  // spool: lag, then monotonic rise to a steady state
+    {  // spool: lag, then monotonic rise to a steady state (wastegate out of the way)
+        Turbocharger::Parameters p = defaults();
+        p.maxBoost = units::pressure(5.0, units::bar);
         Turbocharger t;
-        t.initialize(defaults());
+        t.initialize(p);
         run(t, 1.0, 2500, 0.1);
         const double light = t.getShaftFraction();
         const auto pull = run(t, 4.0, 4500, 1.0);

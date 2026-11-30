@@ -37,7 +37,7 @@ std::vector<Key> scenario(const std::string &name) {
     return {
         {0.0, 0.0, 850},  {2.0, 0.0, 850},  {2.0, 0.3, 850},  {3.0, 0.3, 2000}, {3.0, 1.0, 2000},
         {8.0, 1.0, 6500}, {8.0, 0.0, 6500}, {10.0, 0.0, 3500}, {10.0, 1.0, 3500}, {13.0, 1.0, 5500},
-        {13.0, 0.25, 5500}, {14.0, 0.25, 3000}, {16.0, 0.25, 3000}, {16.0, 0.0, 3000}, {18.0, 0.0, 1200},
+        {13.0, 0.08, 5500}, {14.0, 0.08, 3000}, {16.0, 0.08, 3000}, {16.0, 0.0, 3000}, {18.0, 0.0, 1200},
     };
 }
 
@@ -161,6 +161,12 @@ int main(int argc, char **argv) {
             static_cast<float>(ir->getVolume()), i);
     }
 
+    // Start the crank turning the way the starter turns it (negative). The dynamometer holds whichever direction the
+    // crank already spins; from a standstill it would drive the engine backwards, running the cycle in reverse
+    // (exhaust gas pumped out through the intake).
+    for (int i = 0; i < engine->getCrankshaftCount(); ++i) {
+        engine->getCrankshaft(i)->m_body.v_theta = -engine->getStarterSpeed();
+    }
     engine->getIgnitionModule()->m_enabled = true;
     sim->m_dyno.m_enabled = true;
     sim->m_dyno.m_hold = true;
@@ -174,7 +180,8 @@ int main(int argc, char **argv) {
     const auto wall0 = std::chrono::steady_clock::now();
     std::printf("%s, scenario %s, %.0f s, simulation %.0f Hz\n", script.c_str(), scenarioName.c_str(), duration,
         engine->getSimulationFrequency());
-    std::printf("   t s   throttle   target rpm        rpm   manifold kPa\n");
+    std::printf("   t s   throttle   target rpm        rpm   manifold kPa%s\n",
+        engine->getTurbochargerCount() > 0 ? "   turbo 0: boost kPa  shaft  exhaust mol/s     K" : "");
     while (t < duration) {
         const Key k = sample(keys, t);
         engine->setSpeedControl(k.throttle);
@@ -199,8 +206,14 @@ int main(int argc, char **argv) {
         }
 
         if (t >= nextReport) {
-            std::printf("%6.1f   %8.2f   %10.0f   %8.0f   %12.1f\n", t, k.throttle, k.rpm, engine->getRpm(),
+            std::printf("%6.1f   %8.2f   %10.0f   %8.0f   %12.1f", t, k.throttle, k.rpm, engine->getRpm(),
                 engine->getManifoldPressure() / 1000.0);
+            if (engine->getTurbochargerCount() > 0) {
+                const Turbocharger *turbo = engine->getTurbocharger(0);
+                std::printf("              %8.1f   %4.2f       %8.2f  %5.0f", turbo->getBoost() / 1000.0,
+                    turbo->getShaftFraction(), turbo->getExhaustFlow(), turbo->getExhaustTemperature());
+            }
+            std::printf("\n");
             nextReport += 1.0;
         }
     }

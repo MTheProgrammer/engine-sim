@@ -52,11 +52,14 @@ void Turbocharger::process(double dt, double throttleOpening) {
     m_temperature = approach(m_temperature, temperature, dt, 0.2);
     m_opening = approach(m_opening, std::clamp(throttleOpening, 0.0, 1.0), dt, 0.03);
 
-    // Shaft energy: the turbine's share of the exhaust enthalpy (more flow, hotter gas) against the compressor's
-    // load, which grows with the same flow, so the free-running energy saturates. The wastegate bypasses the turbine.
+    // Shaft energy: the turbine's share of the exhaust enthalpy against the compressor's load, which grows with the
+    // same flow, so the free-running energy saturates; below the spool flow the turbine barely turns it (a threshold,
+    // as a turbo comes on boost). Cold exhaust (idle, overrun) carries little energy. The wastegate bypasses the
+    // turbine.
     const double heat = std::clamp(
-        (m_temperature - kAmbientTemperature) / (kReferenceTemperature - kAmbientTemperature), 0.0, 1.5);
-    const double flowShare = m_flow / (m_flow + m_params.spoolFlow);
+        (m_temperature - kAmbientTemperature) / (kReferenceTemperature - kAmbientTemperature), 0.0, 1.0);
+    const double flow2 = m_flow * m_flow;
+    const double flowShare = flow2 / (flow2 + m_params.spoolFlow * m_params.spoolFlow);
     const double target = heat * flowShare * (1.0 - 0.9 * m_wastegate);
     const double surgeBrake = 1.0 + 3.0 * m_flutter;
     const double tau = (target > m_energy)

@@ -12,8 +12,9 @@
 class Turbocharger {
     public:
         struct Parameters {
-            // Exhaust flow at which the free-running shaft reaches half of its full energy (s^2 = 0.5); lower spools
-            // earlier. Molar flow (scripts: units.scfm).
+            // Exhaust flow (through the exhaust systems driving it) at which the free-running shaft reaches half of
+            // its full energy (s^2 = 0.5); boost comes on around it. Lower spools earlier. Molar flow (scripts:
+            // units.scfm).
             double spoolFlow = 100 * units::scfm;
 
             // Time constant of the shaft spooling up; it coasts down about 2.5x slower.
