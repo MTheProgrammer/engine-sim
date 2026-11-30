@@ -134,6 +134,9 @@ add_library(engine-sim STATIC
     include/vtec_valvetrain.h
 )
 
+include(cmake/Warnings.cmake)
+engine_sim_strict_warnings(src/convolution_filter.cpp)
+
 target_link_libraries(engine-sim
     simple-2d-constraint-solver
     csv-io

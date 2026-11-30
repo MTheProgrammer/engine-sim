@@ -135,7 +135,7 @@ bool checkIr(const Ir &ir, const std::vector<float> &input) {
         const float expected = i < size_t(latency) ? 0.0f : input[i - size_t(latency)];
         if (af[i] != expected || ad[i] != input[i]) {
             std::printf("  FAIL %s: aligned input %zu is %g / %g, not %g / %g\n",
-                ir.name.c_str(), i, af[i], ad[i], expected, input[i]);
+                ir.name.c_str(), i, double(af[i]), double(ad[i]), double(expected), double(input[i]));
             ok = false;
             break;
         }
@@ -146,7 +146,7 @@ bool checkIr(const Ir &ir, const std::vector<float> &input) {
     }
     for (int i = 0; i < latency; ++i) {
         if (yf[size_t(i)] != 0.0f) {
-            std::printf("  FAIL %s: output %d before the latency is %g, not 0\n", ir.name.c_str(), i, yf[size_t(i)]);
+            std::printf("  FAIL %s: output %d before the latency is %g, not 0\n", ir.name.c_str(), i, double(yf[size_t(i)]));
             ok = false;
             break;
         }

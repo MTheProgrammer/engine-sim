@@ -8,7 +8,23 @@
 #else
 #define POCKETFFT_NO_MULTITHREADING
 #define POCKETFFT_CACHE_SIZE 0
+// Vendored code: its warnings are upstream's, not ours (cmake/Warnings.cmake applies the strict set to this file).
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(push, 0)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdouble-promotion"
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wshadow"
+#pragma GCC diagnostic ignored "-Wold-style-cast"
+#pragma GCC diagnostic ignored "-Wnull-dereference"
+#endif
 #include "../dependencies/pocketfft/pocketfft_hdronly.h"
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(pop)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 #endif
 
 ConvolutionFilter::ConvolutionFilter() {
