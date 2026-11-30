@@ -25,7 +25,7 @@ jobs:
       BOOST_PATH: ${{github.workspace}}/boost/
       
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
   
     - name: Checkout submodules
       run: git submodule update --init --recursive
