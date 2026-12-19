@@ -13,6 +13,7 @@
 #include <cinttypes>
 #include <thread>
 #include <mutex>
+#include <vector>
 #include <atomic>
 #include <condition_variable>
 
@@ -106,15 +107,17 @@ class Synthesizer {
         int m_controlChannelCount = 0;
         TurboSound *m_turboSounds = nullptr;
         int m_turboCount = 0;
-        AudioParameters m_audioParameters;
+        AudioParameters m_audioParameters;   // under m_lock0 (setAudioParameters)
+        AudioParameters m_renderParameters;  // the render thread's copy, taken under m_lock0
         int m_inputChannelCount;
         int m_inputBufferSize;
         int m_inputSamplesRead;
-        int m_latency;
+        std::atomic<int> m_latency{0};
         double m_inputWriteOffset;
         double m_lastInputSampleOffset;
 
-        RingBuffer<int16_t> m_audioBuffer;
+        RingBuffer<int16_t> m_audioBuffer;  // under m_lock0
+        std::vector<int16_t> m_rendered;    // the render thread's, before it goes into m_audioBuffer
         int m_audioBufferSize;
 
         float m_inputSampleRate;
@@ -126,8 +129,7 @@ class Synthesizer {
         float m_inputLowPassApplied = 1900.0f;             // writeInput's thread only
         bool m_processed;
 
-        std::mutex m_inputLock;
-        std::mutex m_lock0;
+        std::mutex m_lock0;  // the input rings, m_inputSamplesRead, m_processed, the audio ring, the parameters
         std::condition_variable m_cv0;
 
         ProcessingFilters *m_filters;
