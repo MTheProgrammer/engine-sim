@@ -10,9 +10,9 @@
 #include "derivative_filter.h"
 #include "vehicle_drag_constraint.h"
 #include "delay_filter.h"
-#include "engine.h"
 
 #include <chrono>
+#include <vector>
 
 class Simulator {
 public:
@@ -32,7 +32,7 @@ public:
     virtual ~Simulator();
 
     virtual void initialize(const Parameters &params);
-    void loadSimulation(Engine *engine, Vehicle *vehicle, Transmission *transmission);
+    virtual void loadSimulation(Engine *engine, Vehicle *vehicle, Transmission *transmission);
     void releaseSimulation();
 
     virtual void startFrame(double dt);
@@ -89,22 +89,19 @@ protected:
 
     atg_scs::RigidBodySystem *m_system;
 
+    // What is being simulated (loadSimulation); not owned.
+    Engine *m_engine;
+    Transmission *m_transmission;
+    Vehicle *m_vehicle;
+
 private:
     void updateFilteredEngineSpeed(double dt);
 
 private:
-    atg_scs::RigidBody m_vehicleMass;
-    VehicleDragConstraint m_vehicleDrag;
-
     Synthesizer m_synthesizer;
 
     std::chrono::steady_clock::time_point m_simulationStart;
-    std::chrono::steady_clock::time_point m_simulationEnd;
     int m_currentIteration;
-
-    Engine *m_engine;
-    Transmission *m_transmission;
-    Vehicle *m_vehicle;
 
     double m_physicsProcessingTime;
 
@@ -113,7 +110,7 @@ private:
     double m_targetSynthesizerLatency;
     double m_simulationSpeed;
 
-    double *m_dynoTorqueSamples;
+    std::vector<double> m_dynoTorqueSamples;  // the dyno's torque over one cycle, by crank angle
     int m_lastDynoTorqueSample;
 
     double m_filteredEngineSpeed;

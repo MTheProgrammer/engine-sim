@@ -16,13 +16,11 @@ Simulator::Simulator() {
     m_currentIteration = 0;
 
     m_filteredEngineSpeed = 0.0;
-    m_dynoTorqueSamples = nullptr;
     m_lastDynoTorqueSample = 0;
 }
 
 Simulator::~Simulator() {
     assert(m_system == nullptr);
-    assert(m_dynoTorqueSamples == nullptr);
 }
 
 void Simulator::initialize(const Parameters &params) {
@@ -42,10 +40,8 @@ void Simulator::initialize(const Parameters &params) {
         m_system = system;
     }
 
-    m_dynoTorqueSamples = new double[DynoTorqueSamples];
-    for (int i = 0; i < DynoTorqueSamples; ++i) {
-        m_dynoTorqueSamples[i] = 0.0;
-    }
+    m_dynoTorqueSamples.assign(DynoTorqueSamples, 0.0);
+    m_lastDynoTorqueSample = 0;
 }
 
 void Simulator::loadSimulation(Engine *engine, Vehicle *vehicle, Transmission *transmission) {
@@ -56,8 +52,6 @@ void Simulator::loadSimulation(Engine *engine, Vehicle *vehicle, Transmission *t
 
 void Simulator::releaseSimulation() {
     m_synthesizer.endAudioRenderingThread();
-    if (m_system != nullptr) m_system->reset();
-
     destroy();
 }
 
@@ -172,9 +166,14 @@ void Simulator::setSimulationFrequency(int frequency) {
 
 void Simulator::destroy() {
     m_synthesizer.destroy();
-    // From danieljsinclair/engine-sim 4e8bcf0: was leaked.
-    delete[] m_dynoTorqueSamples;
-    m_dynoTorqueSamples = nullptr;
+    m_dynoTorqueSamples.clear();
+
+    delete m_system;
+    m_system = nullptr;
+
+    m_engine = nullptr;
+    m_vehicle = nullptr;
+    m_transmission = nullptr;
 }
 
 void Simulator::startAudioRenderingThread() {
@@ -190,7 +189,7 @@ double Simulator::getSynthesizerInputLatencyTarget() const {
 }
 
 double Simulator::getFilteredDynoTorque() const {
-    if (m_dynoTorqueSamples == nullptr) return 0;
+    if (m_dynoTorqueSamples.empty()) return 0;
 
     double averageTorque = 0;
     for (int i = 0; i < DynoTorqueSamples; ++i) {
