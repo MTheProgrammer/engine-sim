@@ -7,7 +7,6 @@
 #include <cmath>
 
 IgnitionModule::IgnitionModule() {
-    m_plugs = nullptr;
     m_crankshaft = nullptr;
     m_timingCurve = nullptr;
     m_cylinderCount = 0;
@@ -20,19 +19,16 @@ IgnitionModule::IgnitionModule() {
 }
 
 IgnitionModule::~IgnitionModule() {
-    assert(m_plugs == nullptr);
 }
 
 void IgnitionModule::destroy() {
-    delete[] m_plugs;
-
-    m_plugs = nullptr;
+    m_plugs.clear();
     m_cylinderCount = 0;
 }
 
 void IgnitionModule::initialize(const Parameters &params) {
     m_cylinderCount = params.cylinderCount;
-    m_plugs = new SparkPlug[m_cylinderCount];
+    m_plugs.assign(m_cylinderCount, SparkPlug());
     m_crankshaft = params.crankshaft;
     m_timingCurve = params.timingCurve;
     m_revLimit = params.revLimit;

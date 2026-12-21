@@ -6,7 +6,6 @@
 #include <assert.h>
 
 Crankshaft::Crankshaft() {
-    m_rodJournalAngles = nullptr;
     m_rodJournalCount = 0;
     m_throw = 0.0;
     m_m = 0.0;
@@ -18,7 +17,6 @@ Crankshaft::Crankshaft() {
 }
 
 Crankshaft::~Crankshaft() {
-    assert(m_rodJournalAngles == nullptr);
 }
 
 void Crankshaft::initialize(const Parameters &params) {
@@ -27,7 +25,7 @@ void Crankshaft::initialize(const Parameters &params) {
     m_I = params.momentOfInertia;
     m_throw = params.crankThrow;
     m_rodJournalCount = params.rodJournals;
-    m_rodJournalAngles = new double[m_rodJournalCount];
+    m_rodJournalAngles.assign(m_rodJournalCount, double());
     m_p_x = params.pos_x;
     m_p_y = params.pos_y;
     m_tdc = params.tdc;
@@ -35,9 +33,7 @@ void Crankshaft::initialize(const Parameters &params) {
 }
 
 void Crankshaft::destroy() {
-    if (m_rodJournalAngles != nullptr) delete[] m_rodJournalAngles;
-
-    m_rodJournalAngles = nullptr;
+    m_rodJournalAngles.clear();
 }
 
 void Crankshaft::getRodJournalPositionLocal(int i, double *x, double *y) {

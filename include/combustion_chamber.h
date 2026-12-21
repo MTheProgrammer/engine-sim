@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_COMBUSTION_CHAMBER_H
 #define ATG_ENGINE_SIM_COMBUSTION_CHAMBER_H
 
+#include <vector>
 #include "scs.h"
 
 #include "piston.h"
@@ -136,8 +137,8 @@ class CombustionChamber : public atg_scs::ForceGenerator {
 
         double m_crankcasePressure;
 
-        double *m_pressure;
-        double *m_pistonSpeed;
+        std::vector<double> m_pressure;
+        std::vector<double> m_pistonSpeed;
         static constexpr int StateSamples = 256;
 
         bool m_litLastFrame;

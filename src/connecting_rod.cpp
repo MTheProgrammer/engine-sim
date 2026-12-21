@@ -12,8 +12,6 @@ ConnectingRod::ConnectingRod() {
     m_crankshaft = nullptr;
     m_piston = nullptr;
     m_slaveThrow = 0;
-
-    m_rodJournalAngles = nullptr;
     m_rodJournalCount = 0;
 }
 
@@ -30,7 +28,7 @@ void ConnectingRod::initialize(const Parameters &params) {
     m_crankshaft = params.crankshaft;
     m_piston = params.piston;
 
-    m_rodJournalAngles = new double[params.rodJournals];
+    m_rodJournalAngles.assign(params.rodJournals, double());
     m_rodJournalCount = params.rodJournals;
     m_slaveThrow = params.slaveThrow;
     m_master = params.master;

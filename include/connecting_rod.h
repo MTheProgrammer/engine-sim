@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_CONNECTING_ROD_H
 #define ATG_ENGINE_CONNECTING_ROD_H
 
+#include <vector>
 #include "part.h"
 
 #include "crankshaft.h"
@@ -64,7 +65,7 @@ class ConnectingRod : public Part {
         Piston *m_piston;
 
         double m_slaveThrow;
-        double *m_rodJournalAngles;
+        std::vector<double> m_rodJournalAngles;
         int m_rodJournalCount;
 };
 

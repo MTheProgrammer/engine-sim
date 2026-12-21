@@ -12,21 +12,11 @@
 Engine::Engine() {
     m_name = "";
 
-    m_crankshafts = nullptr;
-    m_cylinderBanks = nullptr;
-    m_heads = nullptr;
-    m_pistons = nullptr;
-    m_connectingRods = nullptr;
-    m_exhaustSystems = nullptr;
-    m_intakes = nullptr;
-    m_combustionChambers = nullptr;
-
     m_crankshaftCount = 0;
     m_cylinderBankCount = 0;
     m_cylinderCount = 0;
     m_intakeCount = 0;
     m_exhaustSystemCount = 0;
-    m_turbochargers = nullptr;
     m_turbochargerCount = 0;
     m_starterSpeed = 0;
     m_starterTorque = 0;
@@ -46,14 +36,6 @@ Engine::Engine() {
 }
 
 Engine::~Engine() {
-    assert(m_crankshafts == nullptr);
-    assert(m_cylinderBanks == nullptr);
-    assert(m_pistons == nullptr);
-    assert(m_connectingRods == nullptr);
-    assert(m_heads == nullptr);
-    assert(m_exhaustSystems == nullptr);
-    assert(m_intakes == nullptr);
-    assert(m_combustionChambers == nullptr);
 }
 
 void Engine::initialize(const Parameters &params) {
@@ -76,15 +58,15 @@ void Engine::initialize(const Parameters &params) {
     m_initialJitter = params.initialJitter;
     m_initialNoise = params.initialNoise;
 
-    m_crankshafts = new Crankshaft[m_crankshaftCount];
-    m_cylinderBanks = new CylinderBank[m_cylinderBankCount];
-    m_heads = new CylinderHead[m_cylinderBankCount];
-    m_pistons = new Piston[m_cylinderCount];
-    m_connectingRods = new ConnectingRod[m_cylinderCount];
-    m_exhaustSystems = new ExhaustSystem[m_exhaustSystemCount];
-    m_intakes = new Intake[m_intakeCount];
-    m_combustionChambers = new CombustionChamber[m_cylinderCount];
-    m_turbochargers = (m_turbochargerCount > 0) ? new Turbocharger[m_turbochargerCount] : nullptr;
+    m_crankshafts = std::vector<Crankshaft>(m_crankshaftCount);
+    m_cylinderBanks = std::vector<CylinderBank>(m_cylinderBankCount);
+    m_heads = std::vector<CylinderHead>(m_cylinderBankCount);
+    m_pistons = std::vector<Piston>(m_cylinderCount);
+    m_connectingRods = std::vector<ConnectingRod>(m_cylinderCount);
+    m_exhaustSystems = std::vector<ExhaustSystem>(m_exhaustSystemCount);
+    m_intakes = std::vector<Intake>(m_intakeCount);
+    m_combustionChambers = std::vector<CombustionChamber>(m_cylinderCount);
+    m_turbochargers = std::vector<Turbocharger>(m_turbochargerCount);
 
     for (int i = 0; i < m_exhaustSystemCount; ++i) {
         m_exhaustSystems[i].m_index = i;
@@ -140,25 +122,15 @@ void Engine::destroy() {
     m_ownedFunctions.clear();
 
     if (m_throttle != nullptr) delete m_throttle;
-    if (m_crankshafts != nullptr) delete[] m_crankshafts;
-    if (m_cylinderBanks != nullptr) delete[] m_cylinderBanks;
-    if (m_heads != nullptr) delete[] m_heads;
-    if (m_pistons != nullptr) delete[] m_pistons;
-    if (m_connectingRods != nullptr) delete[] m_connectingRods;
-    if (m_exhaustSystems != nullptr) delete[] m_exhaustSystems;
-    if (m_intakes != nullptr) delete[] m_intakes;
-    if (m_combustionChambers != nullptr) delete[] m_combustionChambers;
-    if (m_turbochargers != nullptr) delete[] m_turbochargers;
-
-    m_crankshafts = nullptr;
-    m_cylinderBanks = nullptr;
-    m_pistons = nullptr;
-    m_connectingRods = nullptr;
-    m_heads = nullptr;
-    m_exhaustSystems = nullptr;
-    m_intakes = nullptr;
-    m_combustionChambers = nullptr;
-    m_turbochargers = nullptr;
+    m_crankshafts.clear();
+    m_cylinderBanks.clear();
+    m_heads.clear();
+    m_pistons.clear();
+    m_connectingRods.clear();
+    m_exhaustSystems.clear();
+    m_intakes.clear();
+    m_combustionChambers.clear();
+    m_turbochargers.clear();
     m_turbochargerCount = 0;
     m_throttle = nullptr;
 }

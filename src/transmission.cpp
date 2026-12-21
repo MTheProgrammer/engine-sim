@@ -8,7 +8,6 @@ Transmission::Transmission() {
     m_gear = -1;
     m_newGear = -1;
     m_gearCount = 0;
-    m_gearRatios = nullptr;
     m_maxClutchTorque = units::torque(1000.0, units::ft_lb);
     m_rotatingMass = nullptr;
     m_vehicle = nullptr;
@@ -16,18 +15,13 @@ Transmission::Transmission() {
 }
 
 Transmission::~Transmission() {
-    if (m_gearRatios != nullptr) {
-        delete[] m_gearRatios;
-    }
-
-    m_gearRatios = nullptr;
+    /* void */
 }
 
 void Transmission::initialize(const Parameters &params) {
     m_gearCount = params.GearCount;
     m_maxClutchTorque = params.MaxClutchTorque;
-    m_gearRatios = new double[params.GearCount];
-    memcpy(m_gearRatios, params.GearRatios, sizeof(double) * m_gearCount);
+    m_gearRatios.assign(params.GearRatios, params.GearRatios + params.GearCount);
 }
 
 void Transmission::update(double dt) {

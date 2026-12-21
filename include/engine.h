@@ -129,16 +129,20 @@ class Engine : public Part {
     protected:
         std::string m_name;
 
-        Crankshaft *m_crankshafts;
+        // The parts. They are sized once, in initialize(), and never resized: the parts point at each other.
+
+        // mutable: the getters are const and hand out the parts themselves, as they did when these were pointers.
+
+        mutable std::vector<Crankshaft> m_crankshafts;
         int m_crankshaftCount;
 
-        CylinderBank *m_cylinderBanks;
-        CylinderHead *m_heads;
+        mutable std::vector<CylinderBank> m_cylinderBanks;
+        mutable std::vector<CylinderHead> m_heads;
         int m_cylinderBankCount;
 
-        Piston *m_pistons;
-        ConnectingRod *m_connectingRods;
-        CombustionChamber *m_combustionChambers;
+        mutable std::vector<Piston> m_pistons;
+        mutable std::vector<ConnectingRod> m_connectingRods;
+        mutable std::vector<CombustionChamber> m_combustionChambers;
         int m_cylinderCount;
 
         double m_starterTorque;
@@ -153,13 +157,13 @@ class Engine : public Part {
         double m_initialNoise;
         double m_initialJitter;
 
-        ExhaustSystem *m_exhaustSystems;
+        mutable std::vector<ExhaustSystem> m_exhaustSystems;
         int m_exhaustSystemCount;
 
-        Intake *m_intakes;
+        mutable std::vector<Intake> m_intakes;
         int m_intakeCount;
 
-        Turbocharger *m_turbochargers;
+        mutable std::vector<Turbocharger> m_turbochargers;
         int m_turbochargerCount;
 
         IgnitionModule m_ignitionModule;

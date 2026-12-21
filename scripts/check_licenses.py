@@ -38,6 +38,7 @@ COPYLEFT = re.compile(r'\b(A?GPL|LGPL|MPL|EPL|CDDL|CC-BY-SA)', re.I)
 GPL_TEXT = re.compile(r'GNU (Lesser |Library |Affero )?General Public License|SPDX-License-Identifier:[^\n]*\b(A?GPL|LGPL)',
                       re.I)
 HEAD_LINES = 60
+SANITIZER_RUNTIME = re.compile(r'^lib(clang_rt\.|asan|ubsan|tsan|lsan)')
 SYSTEM_LIBS = re.compile(r'^(/usr/lib/|/System/|/lib/|/lib64/|/usr/lib64/|/usr/lib/x86_64-linux-gnu/|'
                          r'/usr/lib/aarch64-linux-gnu/|linux-vdso|/lib/ld-linux)')
 LINUX_SYSTEM_NAMES = re.compile(r'^(libc|libm|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libc\+\+|libc\+\+abi|libunwind|'
@@ -203,6 +204,8 @@ def check_binary(binary, components, findings):
         base = os.path.basename(lib)
         if SYSTEM_LIBS.match(lib) or (sys.platform != 'darwin' and LINUX_SYSTEM_NAMES.match(base)):
             continue
+        if SANITIZER_RUNTIME.match(base):
+            continue  # a sanitizer build is a test build: its runtime is the compiler's and never ships
         if not any(base.startswith(a) for a in allowed):
             findings.append(f"{binary}: loads {lib}, which no entry in dependencies/licenses.toml lists in `libs`")
         elif sys.platform == 'darwin' and not lib.startswith(('@rpath', '@executable_path', '@loader_path')):

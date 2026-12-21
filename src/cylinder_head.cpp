@@ -6,7 +6,6 @@
 #include <assert.h>
 
 CylinderHead::CylinderHead() {
-    m_cylinders = nullptr;
 
     m_flipDisplay = false;
 
@@ -28,7 +27,7 @@ CylinderHead::~CylinderHead() {
 }
 
 void CylinderHead::initialize(const Parameters &params) {
-    m_cylinders = new Cylinder[params.Bank->getCylinderCount()];
+    m_cylinders.assign(params.Bank->getCylinderCount(), Cylinder());
 
     m_bank = params.Bank;
     m_valvetrain = params.Valvetrain;
@@ -44,8 +43,7 @@ void CylinderHead::initialize(const Parameters &params) {
 }
 
 void CylinderHead::destroy() {
-    if (m_cylinders != nullptr) delete[] m_cylinders;
-    m_cylinders = nullptr;
+    m_cylinders.clear();
 }
 
 double CylinderHead::intakeFlowRate(int cylinder) const {

@@ -16,8 +16,6 @@ CombustionChamber::CombustionChamber() {
     m_piston = nullptr;
     m_head = nullptr;
     m_engine = nullptr;
-    m_pistonSpeed = nullptr;
-    m_pressure = nullptr;
     m_lit = false;
     m_litLastFrame = false;
     m_peakTemperature = 0;
@@ -44,8 +42,6 @@ CombustionChamber::CombustionChamber() {
 }
 
 CombustionChamber::~CombustionChamber() {
-    assert(m_pistonSpeed == nullptr);
-    assert(m_pressure == nullptr);
 }
 
 void CombustionChamber::initialize(const Parameters &params) {
@@ -55,8 +51,8 @@ void CombustionChamber::initialize(const Parameters &params) {
     m_crankcasePressure = params.CrankcasePressure;
     m_meanPistonSpeedToTurbulence = params.MeanPistonSpeedToTurbulence;
 
-    m_pistonSpeed = new double[StateSamples];
-    m_pressure = new double[StateSamples];
+    m_pistonSpeed.assign(StateSamples, double());
+    m_pressure.assign(StateSamples, double());
     for (int i = 0; i < StateSamples; ++i) {
         m_pistonSpeed[i] = 0;
         m_pressure[i] = 0;
@@ -114,11 +110,8 @@ void CombustionChamber::initialize(const Parameters &params) {
 }
 
 void CombustionChamber::destroy() {
-    if (m_pistonSpeed != nullptr) delete[] m_pistonSpeed;
-    if (m_pressure != nullptr) delete[] m_pressure;
-
-    m_pistonSpeed = nullptr;
-    m_pressure = nullptr;
+    m_pistonSpeed.clear();
+    m_pressure.clear();
 }
 
 double CombustionChamber::getVolume() const {

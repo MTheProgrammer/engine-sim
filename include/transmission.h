@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_TRANSMISSION_H
 #define ATG_ENGINE_SIM_TRANSMISSION_H
 
+#include <vector>
 #include "vehicle.h"
 #include "engine.h"
 #include "scs.h"
@@ -37,7 +38,7 @@ class Transmission {
         int m_gear;
         int m_newGear;
         int m_gearCount;
-        double *m_gearRatios;
+        std::vector<double> m_gearRatios;
         double m_maxClutchTorque;
         double m_clutchPressure;
 };

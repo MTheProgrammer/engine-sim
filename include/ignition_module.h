@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_IGNITION_MODULE_H
 #define ATG_ENGINE_SIM_IGNITION_MODULE_H
 
+#include <vector>
 #include "part.h"
 
 #include "crankshaft.h"
@@ -48,7 +49,7 @@ class IgnitionModule : public Part {
         SparkPlug *getPlug(int i);
 
         Function *m_timingCurve;
-        SparkPlug *m_plugs;
+        std::vector<SparkPlug> m_plugs;
         Crankshaft *m_crankshaft;
         int m_cylinderCount;
 

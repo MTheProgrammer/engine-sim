@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_CRANKSHAFT_H
 #define ATG_ENGINE_SIM_CRANKSHAFT_H
 
+#include <vector>
 #include "part.h"
 
 class Crankshaft : public Part {
@@ -44,7 +45,7 @@ class Crankshaft : public Part {
         inline double getFrictionTorque() const { return m_frictionTorque; }
 
     protected:
-        double *m_rodJournalAngles;
+        std::vector<double> m_rodJournalAngles;
         int m_rodJournalCount;
 
         double m_tdc;

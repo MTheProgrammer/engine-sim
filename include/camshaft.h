@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_CAMSHAFT_H
 #define ATG_ENGINE_SIM_CAMSHAFT_H
 
+#include <vector>
 #include "part.h"
 
 #include "function.h"
@@ -48,7 +49,7 @@ class Camshaft : public Part {
     private:
         Crankshaft *m_crankshaft;
         Function *m_lobeProfile;
-        double *m_lobeAngles;
+        std::vector<double> m_lobeAngles;
         double m_advance;
         double m_baseRadius;
         int m_lobes;
