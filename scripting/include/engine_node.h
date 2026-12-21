@@ -141,6 +141,12 @@ namespace es_script {
                 ccParams.Head = engine->getHead(ccParams.Piston->getCylinderBank()->getIndex());
                 engine->getChamber(i)->initialize(ccParams);
             }
+
+            // The engine's parts keep pointers to these; nothing else owned them.
+            engine->ownFunction(meanPistonSpeedToTurbulence);
+            for (Function *function : context.getFunctions()) {
+                engine->ownFunction(function);
+            }
         }
 
         void addCrankshaft(CrankshaftNode *crankshaft) {

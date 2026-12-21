@@ -89,6 +89,8 @@ class Synthesizer {
         void renderAudio();
 
         double getLatency() const;
+        // Input samples written but not yet rendered (for a host that renders on its own thread).
+        int pendingInputSamples();
 
         int inputDelta(int s1, int s0) const;
         double inputDistance(double s1, double s0) const;

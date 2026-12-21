@@ -84,3 +84,7 @@ jobs:
     - name: Build
       # Build your program with the given configuration
       run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}}
+
+    - name: Test
+      # The unit tests (engine-sim-test, googletest)
+      run: ctest --test-dir "${{github.workspace}}/build" -C ${{env.BUILD_TYPE}} --output-on-failure

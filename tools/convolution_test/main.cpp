@@ -3,6 +3,7 @@
 //   speed: samples per second of each path with a 10 000-tap impulse response (the synthesizer's cap)
 
 #include "../../include/convolution_filter.h"
+#include "../common/wav.h"
 
 #include <algorithm>
 #include <chrono>
@@ -56,42 +57,16 @@ std::vector<float> decayingNoise(int taps, uint32_t seed) {
 
 // PCM16 .wav, first channel, cut and scaled the way Synthesizer::initializeImpulseResponse does (volume 1).
 bool loadWavIr(const std::string &path, std::vector<float> *out) {
-    FILE *f = std::fopen(path.c_str(), "rb");
-    if (f == nullptr) return false;
-    std::vector<unsigned char> d;
-    unsigned char buf[65536];
-    size_t r;
-    while ((r = std::fread(buf, 1, sizeof buf, f)) > 0) d.insert(d.end(), buf, buf + r);
-    std::fclose(f);
-    if (d.size() < 12 || std::memcmp(d.data(), "RIFF", 4) != 0 || std::memcmp(d.data() + 8, "WAVE", 4) != 0) {
-        return false;
+    std::vector<int16_t> s;
+    if (!wav::read(path, &s)) return false;
+    size_t clipped = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (std::abs(int(s[i])) > 100) clipped = i + 1;
     }
-    auto u16 = [&](size_t o) { return unsigned(d[o]) | unsigned(d[o + 1]) << 8; };
-    auto u32 = [&](size_t o) { return u16(o) | u16(o + 2) << 16; };
-    unsigned channels = 0, bits = 0;
-    for (size_t o = 12; o + 8 <= d.size();) {
-        const unsigned size = u32(o + 4);
-        if (std::memcmp(&d[o], "fmt ", 4) == 0 && o + 24 <= d.size()) {
-            if (u16(o + 8) != 1) return false;  // PCM
-            channels = u16(o + 10);
-            bits = u16(o + 22);
-        } else if (std::memcmp(&d[o], "data", 4) == 0) {
-            if (channels == 0 || bits != 16) return false;
-            const size_t frames = std::min<size_t>(size, d.size() - o - 8) / (2 * channels);
-            std::vector<int16_t> s(frames);
-            for (size_t i = 0; i < frames; ++i) s[i] = int16_t(u16(o + 8 + i * 2 * channels));
-            size_t clipped = 0;
-            for (size_t i = 0; i < frames; ++i) {
-                if (std::abs(int(s[i])) > 100) clipped = i + 1;
-            }
-            const size_t count = std::min<size_t>(10000, clipped);
-            out->resize(count);
-            for (size_t i = 0; i < count; ++i) (*out)[i] = float(s[i]) / INT16_MAX;
-            return true;
-        }
-        o += 8 + size + (size & 1);
-    }
-    return false;
+    const size_t count = std::min<size_t>(10000, clipped);
+    out->resize(count);
+    for (size_t i = 0; i < count; ++i) (*out)[i] = float(s[i]) / INT16_MAX;
+    return true;
 }
 
 void setIr(ConvolutionFilter &f, const std::vector<float> &h) {

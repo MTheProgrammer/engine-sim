@@ -44,100 +44,9 @@ set_property(TARGET gtest_main PROPERTY FOLDER "gtest")
 
 # ========================================================
 
-add_library(engine-sim STATIC
-    # Source files
-    src/audio_buffer.cpp
-    src/camshaft.cpp
-    src/crankshaft.cpp
-    src/combustion_chamber.cpp
-    src/connecting_rod.cpp
-    src/convolution_filter.cpp
-    src/cylinder_bank.cpp
-    src/cylinder_head.cpp
-    src/delay_filter.cpp
-    src/derivative_filter.cpp
-    src/direct_throttle_linkage.cpp
-    src/dynamometer.cpp
-    src/engine.cpp
-    src/exhaust_system.cpp
-    src/feedback_comb_filter.cpp
-    src/filter.cpp
-    src/fuel.cpp
-    src/function.cpp
-    src/gas_system.cpp
-    src/gaussian_filter.cpp
-    src/governor.cpp
-    src/ignition_module.cpp
-    src/impulse_response.cpp
-    src/intake.cpp
-    src/jitter_filter.cpp
-    src/leveling_filter.cpp
-    src/low_pass_filter.cpp
-    src/part.cpp
-    src/piston.cpp
-    src/piston_engine_simulator.cpp
-    src/simulator.cpp
-    src/standard_valvetrain.cpp
-    src/starter_motor.cpp
-    src/synthesizer.cpp
-    src/turbo_sound.cpp
-    src/turbocharger.cpp
-    src/throttle.cpp
-    src/transmission.cpp
-    src/utilities.cpp
-    src/valvetrain.cpp
-    src/vehicle.cpp
-    src/vehicle_drag_constraint.cpp
-    src/vtec_valvetrain.cpp
-
-    # Include files
-    include/audio_buffer.h
-    include/application_settings.h
-    include/camshaft.h
-    include/crankshaft.h
-    include/combustion_chamber.h
-    include/connecting_rod.h
-    include/convolution_filter.h
-    include/cylinder_bank.h
-    include/cylinder_head.h
-    include/delay_filter.h
-    include/derivative_filter.h
-    include/direct_throttle_linkage.h
-    include/dynamometer.h
-    include/engine.h
-    include/exhaust_system.h
-    include/feedback_comb_filter.h
-    include/filter.h
-    include/fuel.h
-    include/function.h
-    include/gas_system.h
-    include/gaussian_filter.h
-    include/governor.h
-    include/ignition_module.h
-    include/impulse_response.h
-    include/intake.h
-    include/jitter_filter.h
-    include/leveling_filter.h
-    include/low_pass_filter.h
-    include/part.h
-    include/piston.h
-    include/piston_engine_simulator.h
-    include/random.h
-    include/simulator.h
-    include/standard_valvetrain.h
-    include/starter_motor.h
-    include/synthesizer.h
-    include/turbo_sound.h
-    include/turbocharger.h
-    include/throttle.h
-    include/transmission.h
-    include/units.h
-    include/utilities.h
-    include/valvetrain.h
-    include/vehicle.h
-    include/vehicle_drag_constraint.h
-    include/vtec_valvetrain.h
-)
+set(ENGINE_SIM_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
+include(cmake/Sources.cmake)
+add_library(engine-sim STATIC ${ENGINE_SIM_CORE_SOURCES} ${ENGINE_SIM_CORE_HEADERS})
 
 include(cmake/Warnings.cmake)
 engine_sim_strict_warnings(src/convolution_filter.cpp)
@@ -319,6 +228,7 @@ add_executable(engine-sim-test
     test/gas_system_tests.cpp
     test/function_test.cpp
     test/synthesizer_tests.cpp
+    test/turbo_intake_tests.cpp
 )
 
 target_link_libraries(engine-sim-test

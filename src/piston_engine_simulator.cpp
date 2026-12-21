@@ -396,6 +396,8 @@ void PistonEngineSimulator::destroy() {
     m_transmission = nullptr;
     m_engine = nullptr;
     m_delayFilters = nullptr;
+
+    Simulator::destroy();  // the synthesizer and the dyno samples
 }
 
 void PistonEngineSimulator::writeToSynthesizer() {

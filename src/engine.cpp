@@ -126,6 +126,12 @@ void Engine::destroy() {
 
     m_ignitionModule.destroy();
 
+    for (Function *function : m_ownedFunctions) {
+        function->destroy();
+        delete function;
+    }
+    m_ownedFunctions.clear();
+
     if (m_throttle != nullptr) delete m_throttle;
     if (m_crankshafts != nullptr) delete[] m_crankshafts;
     if (m_cylinderBanks != nullptr) delete[] m_cylinderBanks;

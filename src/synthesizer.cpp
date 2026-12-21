@@ -343,6 +343,11 @@ void Synthesizer::renderAudio() {
     m_cv0.notify_one();
 }
 
+int Synthesizer::pendingInputSamples() {
+    std::lock_guard<std::mutex> lock(m_lock0);
+    return (m_inputChannelCount > 0) ? static_cast<int>(m_inputChannels[0].data.size()) : 0;
+}
+
 double Synthesizer::getLatency() const {
     return (double)m_latency / m_audioSampleRate;
 }

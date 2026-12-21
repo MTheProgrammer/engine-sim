@@ -17,6 +17,7 @@
 #include "turbocharger.h"
 
 #include <string>
+#include <vector>
 
 class Simulator;
 class Vehicle;
@@ -67,6 +68,9 @@ class Engine : public Part {
         double getDisplacement() const { return m_displacement; }
         virtual double getIntakeFlowRate() const;
         virtual void update(double dt);
+
+        // Takes ownership of a function its parts refer to (timing curves, port flow, ...): destroyed with the engine.
+        void ownFunction(Function *function) { m_ownedFunctions.push_back(function); }
 
         // Seeds the combustion's cycle-to-cycle variation (each cylinder gets its own stream).
         void setRandomSeed(uint32_t seed);
@@ -157,6 +161,7 @@ class Engine : public Part {
         Fuel m_fuel;
 
         Throttle *m_throttle;
+        std::vector<Function *> m_ownedFunctions;
 
         double m_throttleValue;
         double m_displacement;

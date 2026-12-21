@@ -30,7 +30,7 @@
     { "name": "asan", "configurePreset": "asan" }
   ],
   "testPresets": [
-    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true, "verbosity": "verbose" } },
-    { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true, "verbosity": "verbose" } }
+    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
+    { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } }
   ]
 }

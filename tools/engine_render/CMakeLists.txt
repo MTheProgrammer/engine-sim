@@ -34,16 +34,8 @@ FLEX_TARGET(piranha_scanner ${SUB}/piranha/flex-bison/scanner.l ${GEN}/scanner.a
 ADD_FLEX_BISON_DEPENDENCY(piranha_scanner piranha_parser)
 
 # The simulator (no UI, no app), the script compiler, and their dependencies.
-set(ENGINE_SIM_CORE audio_buffer camshaft combustion_chamber connecting_rod convolution_filter crankshaft
-    cylinder_bank cylinder_head delay_filter derivative_filter direct_throttle_linkage dynamometer engine
-    exhaust_system feedback_comb_filter filter fuel function gas_system gaussian_filter governor ignition_module
-    impulse_response intake jitter_filter leveling_filter low_pass_filter part piston piston_engine_simulator simulator
-    standard_valvetrain starter_motor synthesizer throttle transmission turbo_sound turbocharger utilities valvetrain vehicle
-    vehicle_drag_constraint vtec_valvetrain)
-set(CORE_SOURCES)
-foreach (f ${ENGINE_SIM_CORE})
-    list(APPEND CORE_SOURCES ${ENGINE_SIM_ROOT}/src/${f}.cpp)
-endforeach ()
+include(${ENGINE_SIM_ROOT}/cmake/Sources.cmake)
+set(CORE_SOURCES ${ENGINE_SIM_CORE_SOURCES})
 file(GLOB SCRIPTING_SOURCES ${ENGINE_SIM_ROOT}/scripting/src/*.cpp)
 file(GLOB PIRANHA_SOURCES ${SUB}/piranha/src/*.cpp)
 list(FILTER PIRANHA_SOURCES EXCLUDE REGEX "/main\\.cpp$")
@@ -74,7 +66,35 @@ if (APPLE)
     target_link_libraries(engine_sim_headless PUBLIC "-framework Accelerate")  # ConvolutionFilter's FFT path
 endif ()
 
+# The run itself (script -> simulator -> audio), shared by the renderer and the end-to-end tests.
+add_library(engine_sim_headless_run STATIC headless_run.cpp)
+target_link_libraries(engine_sim_headless_run PUBLIC engine_sim_headless PRIVATE engine_sim_warnings)
+
 add_executable(engine_render main.cpp)
 target_compile_definitions(engine_render PRIVATE
     ENGINE_SIM_ES_DIR="${ENGINE_SIM_ROOT}/es" ENGINE_SIM_ASSETS_DIR="${ENGINE_SIM_ROOT}/assets")
-target_link_libraries(engine_render PRIVATE engine_sim_headless engine_sim_warnings)
+target_link_libraries(engine_render PRIVATE engine_sim_headless_run engine_sim_warnings)
+
+# The unit tests (test/*.cpp, googletest) against the same headless core, and end-to-end runs of real engines.
+# -DENGINE_SIM_TESTS=OFF builds the renderer alone (googletest is downloaded at configure time).
+option(ENGINE_SIM_TESTS "Build the unit and end-to-end tests" ON)
+if (ENGINE_SIM_TESTS)
+    include(FetchContent)
+    FetchContent_Declare(googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+
+    # test/headless_tests.cpp is this project's only (the root build's test target has no script compiler).
+    file(GLOB TEST_SOURCES ${ENGINE_SIM_ROOT}/test/*.cpp)
+    add_executable(engine_sim_tests ${TEST_SOURCES})
+    target_compile_definitions(engine_sim_tests PRIVATE
+        ENGINE_SIM_ES_DIR="${ENGINE_SIM_ROOT}/es" ENGINE_SIM_ASSETS_DIR="${ENGINE_SIM_ROOT}/assets")
+    target_include_directories(engine_sim_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(engine_sim_tests PRIVATE engine_sim_headless_run gtest_main)
+
+    enable_testing()
+    include(GoogleTest)
+    gtest_discover_tests(engine_sim_tests DISCOVERY_TIMEOUT 60)
+endif ()

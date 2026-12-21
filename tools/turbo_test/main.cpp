@@ -4,6 +4,7 @@
 
 #include "../../include/turbo_sound.h"
 #include "../../include/turbocharger.h"
+#include "../common/wav.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,22 +68,6 @@ Turbocharger::Parameters defaults() {
     return p;
 }
 
-bool writeWav(const std::string &path, const std::vector<float> &s) {
-    std::ofstream f(path, std::ios::binary);
-    if (!f) return false;
-    auto w32 = [&](uint32_t v) { f.write(reinterpret_cast<const char *>(&v), 4); };
-    auto w16 = [&](uint16_t v) { f.write(reinterpret_cast<const char *>(&v), 2); };
-    const auto bytes = static_cast<uint32_t>(s.size() * 2);
-    f.write("RIFF", 4); w32(36 + bytes); f.write("WAVE", 4);
-    f.write("fmt ", 4); w32(16); w16(1); w16(1); w32(44100); w32(88200); w16(2); w16(16);
-    f.write("data", 4); w32(bytes);
-    for (float x : s) {
-        const auto v = static_cast<int16_t>(std::lround(std::clamp(x, -1.0f, 1.0f) * 32000.0f));
-        f.write(reinterpret_cast<const char *>(&v), 2);
-    }
-    return static_cast<bool>(f);
-}
-
 // A pull, a lift (blow-off or surge), a second pull and a coast; controls resampled to 44.1 kHz and rendered.
 bool renderDemo(bool blowOffValve, const std::string &path, size_t *allocations, float *peak, bool *finite) {
     Turbocharger::Parameters p = defaults();
@@ -123,7 +108,7 @@ bool renderDemo(bool blowOffValve, const std::string &path, size_t *allocations,
             *allocations += g_allocations - before;
         }
     }
-    return writeWav(path, audio);
+    return wav::write(path, audio, 44100);
 }
 
 }  // namespace

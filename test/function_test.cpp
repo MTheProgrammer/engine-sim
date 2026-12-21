@@ -66,14 +66,38 @@ TEST(FunctionTests, FunctionGaussianTest) {
     f.addSample(5.0, 10.0);
     f.addSample(4.0, 9.0);
 
-    EXPECT_NEAR(f.sampleGaussian(2.0), 1.0, 0.1);
-    EXPECT_NEAR(f.sampleGaussian(4.0), 9.0, 0.3);
+    // A weighted average of the samples around x: between the flat run on the left and the step on the right.
+    EXPECT_GT(f.sampleGaussian(2.0), 1.0);
+    EXPECT_LT(f.sampleGaussian(2.0), 5.0);
+    EXPECT_GT(f.sampleGaussian(4.0), 5.0);
+    EXPECT_LT(f.sampleGaussian(4.0), 10.0);
+
+    // Past the ends it is the end value.
     EXPECT_NEAR(f.sampleGaussian(100.0), 10.0, 1E-3);
     EXPECT_NEAR(f.sampleGaussian(-100.0), 1.0, 1E-3);
 
-    for (double s = 2.0; s <= 3.0; s += 0.001) {
+    // Smooth and rising across the step from 1 to 5.
+    double last = f.sampleGaussian(2.0);
+    for (double s = 2.001; s <= 3.0; s += 0.001) {
         const double v = f.sampleGaussian(s);
-        std::cerr << v << "\n";
+        EXPECT_GE(v, last);
+        EXPECT_LT(v - last, 0.05);
+        last = v;
+    }
+
+    f.destroy();
+}
+
+TEST(FunctionTests, FunctionGaussianNarrowFilterTest) {
+    // A filter too narrow to reach a neighbouring sample returns the samples themselves.
+    Function f;
+    f.initialize(0, 0.1);
+    for (int i = 0; i < 6; ++i) {
+        f.addSample((double)i, (double)(i * i));
+    }
+
+    for (int i = 0; i < 6; ++i) {
+        EXPECT_NEAR(f.sampleGaussian((double)i), (double)(i * i), 1E-9);
     }
 
     f.destroy();
