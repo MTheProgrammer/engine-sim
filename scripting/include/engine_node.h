@@ -12,8 +12,9 @@
 
 #include "engine_sim.h"
 
+#include <algorithm>
 #include <map>
-#include <set>
+#include <vector>
 
 namespace es_script {
 
@@ -28,13 +29,16 @@ namespace es_script {
                 cylinderCount += bank->getCylinderCount();
             }
 
-            std::set<ExhaustSystemNode *> exhaustSystems;
-            std::set<IntakeNode *> intakes;
+            // In the order the cylinders name them, so an engine's exhaust, intake and turbocharger indices (and
+            // with them the synthesizer's channels) are the same on every run. (They were std::sets of node
+            // pointers: ordered by address.)
+            std::vector<ExhaustSystemNode *> exhaustSystems;
+            std::vector<IntakeNode *> intakes;
             for (const CylinderBankNode *bank : m_cylinderBanks) {
                 const int n = bank->getCylinderCount();
                 for (int i = 0; i < n; ++i) {
-                    exhaustSystems.insert(bank->getCylinder(i).exhaust);
-                    intakes.insert(bank->getCylinder(i).intake);
+                    addUnique(exhaustSystems, bank->getCylinder(i).exhaust);
+                    addUnique(intakes, bank->getCylinder(i).intake);
                 }
             }
 
@@ -49,10 +53,10 @@ namespace es_script {
             parameters.intakeCount = (int)intakes.size();
             parameters.throttle = m_throttle->generate();
 
-            std::set<TurbochargerNode *> turbochargers;
+            std::vector<TurbochargerNode *> turbochargers;
             for (ExhaustSystemNode *exhaust : exhaustSystems) {
                 TurbochargerNode *turbo = exhaust->getTurbocharger();
-                if (turbo != nullptr && turbo->isEnabled()) turbochargers.insert(turbo);
+                if (turbo != nullptr && turbo->isEnabled()) addUnique(turbochargers, turbo);
             }
             parameters.turbochargerCount = (int)turbochargers.size();
             engine->initialize(parameters);
@@ -86,14 +90,6 @@ namespace es_script {
                 int i = 0;
                 for (const CylinderBankNode *bank : m_cylinderBanks) {
                     context.addHead(bank->getCylinderHead(), engine->getHead(i++));
-                }
-            }
-
-            for (const CylinderBankNode *bank : m_cylinderBanks) {
-                const int n = bank->getCylinderCount();
-                for (int i = 0; i < n; ++i) {
-                    exhaustSystems.insert(bank->getCylinder(i).exhaust);
-                    intakes.insert(bank->getCylinder(i).intake);
                 }
             }
 
@@ -166,6 +162,11 @@ namespace es_script {
         }
 
     protected:
+        template <typename T_Node>
+        static void addUnique(std::vector<T_Node *> &nodes, T_Node *node) {
+            if (std::find(nodes.begin(), nodes.end(), node) == nodes.end()) nodes.push_back(node);
+        }
+
         virtual void registerInputs() {
             addInput("name", &m_parameters.name);
             addInput("starter_torque", &m_parameters.starterTorque);

@@ -68,6 +68,9 @@ class Engine : public Part {
         virtual double getIntakeFlowRate() const;
         virtual void update(double dt);
 
+        // Seeds the combustion's cycle-to-cycle variation (each cylinder gets its own stream).
+        void setRandomSeed(uint32_t seed);
+
         virtual double getManifoldPressure() const;
         virtual double getIntakeAfr() const;
         bool isCompressionIgnition() const { return m_ignitionModule.isCompressionIgnition(); }

@@ -132,7 +132,6 @@ int main(int argc, char **argv) {
         else if (std::strcmp(argv[i], "--seed") == 0) seed = static_cast<unsigned>(std::atoi(argv[i + 1]));
         else if (std::strcmp(argv[i], "--report") == 0) reportInterval = std::atof(argv[i + 1]);
     }
-    std::srand(seed);
 
     // A main script that imports the engine and runs its `main` node.
     namespace fs = std::filesystem;
@@ -165,6 +164,8 @@ int main(int argc, char **argv) {
     Simulator *sim = engine->createSimulator(output.vehicle, output.transmission);
     sim->setSimulationFrequency(static_cast<int>(engine->getSimulationFrequency()));
     Synthesizer &synth = sim->synthesizer();
+    engine->setRandomSeed(seed);
+    synth.setNoiseSeed(seed);
     Synthesizer::AudioParameters audio = synth.getAudioParameters();
     audio.inputSampleNoise = static_cast<float>(engine->getInitialJitter());
     audio.airNoise = static_cast<float>(engine->getInitialNoise());

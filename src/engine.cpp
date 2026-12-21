@@ -95,6 +95,14 @@ void Engine::initialize(const Parameters &params) {
     for (int i = 0; i < m_cylinderCount; ++i) {
         m_combustionChambers[i].setEngine(this);
     }
+
+    setRandomSeed(1);
+}
+
+void Engine::setRandomSeed(uint32_t seed) {
+    for (int i = 0; i < m_cylinderCount; ++i) {
+        m_combustionChambers[i].setRandomSeed(seed * 7919u + static_cast<uint32_t>(i) + 1);
+    }
 }
 
 void Engine::destroy() {

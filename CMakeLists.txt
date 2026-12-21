@@ -122,6 +122,7 @@ add_library(engine-sim STATIC
     include/part.h
     include/piston.h
     include/piston_engine_simulator.h
+    include/random.h
     include/simulator.h
     include/standard_valvetrain.h
     include/starter_motor.h

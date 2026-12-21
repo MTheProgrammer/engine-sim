@@ -9,6 +9,7 @@
 #include "ring_buffer.h"
 #include "butterworth_low_pass_filter.h"
 #include "turbo_sound.h"
+#include "random.h"
 
 #include <cinttypes>
 #include <thread>
@@ -71,6 +72,8 @@ class Synthesizer {
             float volume,
             int index);
         void initializeTurbo(int index, double whineFrequency);
+        // Seeds the air noise. Not while the audio thread runs.
+        void setNoiseSeed(uint32_t seed) { m_noise.setSeed(seed); }
         void startAudioRenderingThread();
         void endAudioRenderingThread();
         void destroy();
@@ -133,6 +136,7 @@ class Synthesizer {
         std::condition_variable m_cv0;
 
         ProcessingFilters *m_filters;
+        Random m_noise;  // the render thread's
 };
 
 #endif /* ATG_ENGINE_SIM_ENGINE_SYNTHESIZER_H */

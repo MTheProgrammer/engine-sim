@@ -8,6 +8,7 @@
 #include "cylinder_head.h"
 #include "units.h"
 #include "fuel.h"
+#include "random.h"
 
 class Engine;
 class CombustionChamber : public atg_scs::ForceGenerator {
@@ -64,6 +65,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         void initialize(const Parameters &params);
         void destroy();
         void setEngine(Engine *engine) { m_engine = engine; }
+        void setRandomSeed(uint32_t seed) { m_random.setSeed(seed); }  // the burn's cycle-to-cycle variation
         virtual void apply(atg_scs::SystemState *system);
 
         CylinderHead *getCylinderHead() const { return m_head; }
@@ -139,6 +141,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         static constexpr int StateSamples = 256;
 
         bool m_litLastFrame;
+        Random m_random;
 
         Piston *m_piston;
         CylinderHead *m_head;

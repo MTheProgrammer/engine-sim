@@ -382,7 +382,7 @@ int16_t Synthesizer::renderAudio(int inputSample) {
         const float f = f_in - f_dc;
         const float f_p = m_filters[i].derivative.f(f_in);
 
-        const float noise = 2.0 * ((double)rand() / RAND_MAX) - 1.0;
+        const float noise = static_cast<float>(m_noise.bipolar());
         const float r =
             m_filters[i].airNoiseLowPass.fast_f(noise);
         const float r_mixed =
