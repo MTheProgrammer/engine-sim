@@ -2,7 +2,7 @@
 """No GPL or LGPL code in what ships. The simulator is embedded in games sold on Steam, and Valve's distribution
 terms do not allow such code without a separate agreement, so every third-party component is listed in
 dependencies/licenses.toml with its licence, and this holds the tree to that list:
-  1. every folder in dependencies/, dependencies/submodules/ and delta-studio's bundled libraries has an entry;
+  1. every folder in dependencies/, dependencies/submodules/ and delta-studio's dependencies/ has an entry;
   2. an entry that ships has a permissive licence; copyleft fails (a dual licence names its permissive side: `chosen`);
   3. every file a build compiles from outside the project's own folders belongs to an entry, and its first lines
      carry no GPL, LGPL or AGPL text unless the entry exempts that path with a reason (the compile database:
@@ -31,7 +31,9 @@ SUBMODULES = ROOT / 'dependencies' / 'submodules'
 
 # SPDX ids a shipped component may have. AND/OR expressions pass when every AND part has an allowed OR side.
 ALLOWED = {'MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'Zlib', 'Apache-2.0', 'BSL-1.0', 'FTL', 'Unlicense', 'CC0-1.0',
-           'OFL-1.1', 'ISC', 'Public-Domain', 'MIT-0'}
+           'OFL-1.1', 'ISC', 'Public-Domain', 'MIT-0',
+           # Jason Kottke's Silkscreen typeface: free for personal and corporate use, redistributable unmodified
+           'LicenseRef-Kottke-Silkscreen'}
 COPYLEFT = re.compile(r'\b(A?GPL|LGPL|MPL|EPL|CDDL|CC-BY-SA)', re.I)
 GPL_TEXT = re.compile(r'GNU (Lesser |Library |Affero )?General Public License|SPDX-License-Identifier:[^\n]*\b(A?GPL|LGPL)',
                       re.I)
@@ -103,9 +105,9 @@ def check_entries(components, findings):
 
 
 def third_party_folders():
-    """dependencies/X, dependencies/submodules/X and the libraries delta-studio carries (when fetched)."""
+    """dependencies/X, dependencies/submodules/X and the libraries the vendored delta-studio carries."""
     dirs = []
-    for parent in (ROOT / 'dependencies', SUBMODULES, SUBMODULES / 'delta-studio' / 'dependencies' / 'libraries'):
+    for parent in (ROOT / 'dependencies', SUBMODULES, ROOT / 'dependencies' / 'delta-studio' / 'dependencies'):
         if parent.is_dir():
             dirs += [d for d in parent.iterdir() if d.is_dir() and not d.name.startswith('.') and d != SUBMODULES]
     return dirs

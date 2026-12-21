@@ -1,90 +1,81 @@
-name: CMake
+name: Application
+
+# Builds everything from the root CMakeLists.txt on Linux, macOS and Windows: the simulator library, the GUI
+# application (SDL2 + OpenGL 4.1), engine_render and the tests, and runs the tests. The GUI's own test (label `gui`:
+# the application draws 30 frames in a hidden window) runs on Linux only, under Xvfb with Mesa's software OpenGL;
+# the hosted macOS and Windows runners are not relied on for an OpenGL 4.1 context.
+
 on:
   push:
     branches: [ "master" ]
   pull_request:
-    branches: [ "master" ]
+  workflow_dispatch:
 
-
-env:
-  # Customize the CMake build type here (Release, Debug, RelWithDebInfo, etc.)
-  BUILD_TYPE: Release
-
-
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
-    # The CMake configure and build commands are platform agnostic and should work equally well on Windows or Mac.
-    # You can convert this to a matrix build if you need cross-platform coverage.
-    # See: https://docs.github.com/en/free-pro-team@latest/actions/learn-github-actions/managing-complex-workflows#using-a-build-matrix
-    runs-on: windows-latest
-    env:
-      # Set your boost version
-      BOOST_VERSION: 1.78.0
-      # Set you boost path to the default one (I don't know if you can use variables here)
-      BOOST_PATH: ${{github.workspace}}/boost/
-      
+  linux:
+    runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v4
-  
-    - name: Checkout submodules
-      run: git submodule update --init --recursive
-    
-# Retrieve the cache, uses cache@v4
-    - name: Cache boost
-      uses: actions/cache@v4
-      id: cache-boost
       with:
-        # Set the path to cache
-        path: ${{env.BOOST_PATH}}
-        # Use the version as the key to only cache the correct version
-        key: boost-${{env.BOOST_VERSION}}
+        submodules: recursive
+    - name: Install ninja, bison, flex (with FlexLexer.h), SDL2, OpenGL, Xvfb
+      run: >
+        sudo apt-get update && sudo apt-get install -y ninja-build bison flex libfl-dev libsdl2-dev libgl-dev
+        libgl1-mesa-dri xvfb
+    - name: Configure
+      run: cmake --preset release
+      env:
+        CXX: clang++-18  # piranha (the script compiler, a submodule) does not compile with GCC
+    - name: Build
+      run: cmake --build --preset release
+    - name: Test
+      run: xvfb-run -a -s "-screen 0 1920x1080x24" ctest --preset release
+      env:
+        LIBGL_ALWAYS_SOFTWARE: "1"
 
-    # Actual install step (only runs if the cache is empty)
-    - name: Create the boost directory
-      if: steps.cache-boost.outputs.cache-hit != 'true'
-      run: New-Item -ItemType Directory -Force -Path "${{env.BOOST_PATH}}"
-
-    - name: Install boost
-      id: install-boost
-      if: steps.cache-boost.outputs.cache-hit != 'true'
-      uses: MarkusJx/install-boost@v2.6.0
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: true  # hosted macOS runners are sometimes not available at all
+    steps:
+    - uses: actions/checkout@v4
       with:
-        # Set the boost version (required)
-        boost_version: ${{env.BOOST_VERSION}}
-        # Set the install directory
-        boost_install_dir: ${{env.BOOST_PATH}}
-        # Set your platform version
-        platform_version: 2022
-        # Set the toolset
-        toolset: msvc
+        submodules: recursive
+    - name: Install ninja, bison, flex, SDL2
+      run: brew install ninja bison flex sdl2
+    - name: Configure
+      # macOS ships Bison 2.3 and an old flex; Homebrew's are keg-only
+      run: >
+        cmake --preset release
+        -DBISON_EXECUTABLE=$(brew --prefix bison)/bin/bison
+        -DFLEX_EXECUTABLE=$(brew --prefix flex)/bin/flex
+        -DFLEX_INCLUDE_DIR=$(brew --prefix flex)/include
+    - name: Build
+      run: cmake --build --preset release
+    - name: Test
+      run: ctest --preset release -LE gui
 
-    # The scripting submodule (piranha) generates its parser at configure time: find_package(FLEX/BISON REQUIRED)
+  windows:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
     - name: Install flex and bison
       run: choco install winflexbison3 --no-progress -y
-
-    # delta-studio: find_package(SDL2 REQUIRED), find_package(SDL2_image REQUIRED); vcpkg is on the runner image
-    - name: Install SDL2 and SDL2_image
-      run: vcpkg install sdl2 sdl2-image --triplet x64-windows
-
-    - name: Configure CMake
-      # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
-      # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
-      # CMAKE_POLICY_VERSION_MINIMUM: the pinned googletest asks for a CMake older than 3.5, which CMake 4 refuses.
+    - name: Install SDL2 (vcpkg is on the runner image)
+      run: vcpkg install sdl2 --triplet x64-windows
+    - name: Configure
       # The -D arguments are quoted: PowerShell splits an unquoted -DX=3.5 at the dot.
       run: >
-        cmake -B "${{github.workspace}}/build" "-DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}"
-        "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
-        "-DCMAKE_PREFIX_PATH=$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows"
-      env:
-        # the install step's output, or (on a cache hit, when it is skipped) where it installs: <dir>/boost/boost
-        BOOST_ROOT: ${{ steps.install-boost.outputs.BOOST_ROOT || format('{0}boost/boost', env.BOOST_PATH) }}
-
-
+        cmake -B build/app/msvc
+        "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+        "-DVCPKG_TARGET_TRIPLET=x64-windows"
     - name: Build
-      # Build your program with the given configuration
-      run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}}
-
+      run: cmake --build build/app/msvc --config Release
     - name: Test
-      # The unit tests (engine-sim-test, googletest)
-      run: ctest --test-dir "${{github.workspace}}/build" -C ${{env.BUILD_TYPE}} --output-on-failure
+      run: ctest --test-dir build/app/msvc -C Release --output-on-failure -LE gui

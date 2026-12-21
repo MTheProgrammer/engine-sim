@@ -108,7 +108,7 @@ find_package(Python3 3.11 COMPONENTS Interpreter)
 if (Python3_FOUND)
     add_test(NAME licenses_self_test COMMAND Python3::Interpreter ${ENGINE_SIM_ROOT}/scripts/check_licenses.py --self-test)
     add_test(NAME licenses COMMAND Python3::Interpreter ${ENGINE_SIM_ROOT}/scripts/check_licenses.py
-        --build ${CMAKE_CURRENT_BINARY_DIR} --binary $<TARGET_FILE:engine_render>)
+        --build ${CMAKE_BINARY_DIR} --binary $<TARGET_FILE:engine_render>)
 else ()
     message(WARNING "engine_render: no Python >= 3.11, the licence check (scripts/check_licenses.py) is not a test")
 endif ()

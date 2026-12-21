@@ -1,5 +1,7 @@
 #include "../include/load_simulation_cluster.h"
 
+#include <climits>
+
 #include "../include/engine_sim_application.h"
 #include "../include/ui_utilities.h"
 

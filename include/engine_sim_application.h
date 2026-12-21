@@ -38,7 +38,19 @@ class EngineSimApplication {
 
         static std::string getBuildVersion() { return s_buildVersion; }
 
-        void initialize(void *instance, ysContextObject::DeviceAPI api);
+        // What the command line can ask for (src/main.cpp).
+        struct Options {
+            std::string script;      // a script to load in place of assets/main.mr
+            std::string screenshot;  // a BMP file for the last frame drawn
+            int frames = 0;          // exit after this many frames (0: run until closed)
+            bool start = false;      // ignition on and the starter held until the engine runs
+            bool hidden = false;     // the window is not shown
+        };
+
+        // False if the window, the graphics device or the application's files could not be set up:
+        // getStartupError() says which.
+        bool initialize(const Options &options);
+        const std::string &getStartupError() const { return m_startupError; }
         void run();
         void destroy();
 
@@ -122,6 +134,10 @@ class EngineSimApplication {
         dbasic::AssetManager m_assetManager;
 
         std::string m_assetPath;
+        std::string m_scriptLibraryPath;
+        std::string m_startupError;
+        Options m_options;
+        int m_frame;
 
         ysRenderTarget *m_mainRenderTarget;
         ysGPUBuffer *m_geometryVertexBuffer;

@@ -1,19 +1,44 @@
 #include "../include/engine_sim_application.h"
 
-#include <iostream>
+#include <SDL_main.h>  // WinMain on Windows
 
-int WINAPI WinMain(
-    _In_ HINSTANCE hInstance,
-    _In_opt_ HINSTANCE hPrevInstance,
-    _In_ LPSTR lpCmdLine,
-    _In_ int nCmdShow)
-{
-    (void)nCmdShow;
-    (void)lpCmdLine;
-    (void)hPrevInstance;
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+static const char *Usage =
+    "usage: engine-sim-app [engine.mr] [options]\n"
+    "  engine.mr           a script with a main node (default: assets/main.mr)\n"
+    "  --frames N          draw N frames, then exit\n"
+    "  --start             ignition on and the starter held until the engine runs\n"
+    "  --screenshot FILE   write the last frame to FILE (a BMP) on exit; with --frames\n"
+    "  --hidden            do not show the window (for tests)\n";
+
+int main(int argc, char *argv[]) {
+    EngineSimApplication::Options options;
+    for (int i = 1; i < argc; ++i) {
+        const char *arg = argv[i];
+        if (std::strcmp(arg, "--help") == 0 || std::strcmp(arg, "-h") == 0) {
+            std::fputs(Usage, stdout);
+            return 0;
+        }
+        else if (std::strcmp(arg, "--frames") == 0 && i + 1 < argc) options.frames = std::atoi(argv[++i]);
+        else if (std::strcmp(arg, "--screenshot") == 0 && i + 1 < argc) options.screenshot = argv[++i];
+        else if (std::strcmp(arg, "--start") == 0) options.start = true;
+        else if (std::strcmp(arg, "--hidden") == 0) options.hidden = true;
+        else if (arg[0] != '-') options.script = arg;
+        else {
+            std::fprintf(stderr, "engine-sim-app: unknown option %s\n%s", arg, Usage);
+            return 2;
+        }
+    }
 
     EngineSimApplication application;
-    application.initialize((void *)&hInstance, ysContextObject::DeviceAPI::DirectX11);
+    if (!application.initialize(options)) {
+        std::fprintf(stderr, "engine-sim-app: %s\n", application.getStartupError().c_str());
+        return 1;
+    }
+
     application.run();
     application.destroy();
 

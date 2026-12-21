@@ -1,7 +1,7 @@
 # Every third-party component in this repository or that a build of it compiles or links, and its licence. The
 # simulator is embedded in games sold on Steam, and Valve's distribution terms do not allow GPL or LGPL code without
 # a separate agreement. scripts/check_licenses.py (ctest runs it: the `licenses` test) holds the tree to this list:
-#   - every folder in dependencies/, dependencies/submodules/ and delta-studio's bundled libraries has an entry;
+#   - every folder in dependencies/, dependencies/submodules/ and delta-studio's dependencies/ has an entry;
 #   - an entry that ships has a permissive licence (the `ALLOWED` list in the script); copyleft (GPL, LGPL, AGPL, MPL,
 #     EPL, CDDL) fails unless the entry names the permissive side of a dual licence (`chosen`);
 #   - every file a build compiles from outside the project's own folders belongs to an entry, and its first lines
@@ -58,63 +58,47 @@ licence = "BSD-3-Clause"
 ships = true
 text = "dependencies/pocketfft/LICENSE.md"
 
+# The GUI application's window, input, audio and drawing layer: a copy of the portable part of delta-studio
+# (ange-yaghi/delta-studio at b7d0a04), changed to run on SDL2 and OpenGL 4.1 on Windows, macOS and Linux. Its
+# Direct3D, Vulkan and DirectSound backends, and the Microsoft DirectX SDK libraries they needed, are not in the copy.
+# dependencies/delta-studio/README.md lists what was changed.
 [[component]]
-name = "delta-studio (the GUI application's engine)"
-path = "dependencies/submodules/delta-studio"
+name = "delta-studio (the GUI application's engine; vendored and modified)"
+path = "dependencies/delta-studio"
 licence = "MIT"
 ships = true
-optional = true
-text = "dependencies/submodules/delta-studio/LICENSE"
+text = "dependencies/delta-studio/LICENSE"
 
 [[component]]
-name = "stb (in delta-studio)"
-path = "dependencies/submodules/delta-studio/dependencies/libraries/stb"
+name = "stb_truetype and stb_rect_pack (in delta-studio)"
+path = "dependencies/delta-studio/dependencies/stb"
 licence = "MIT OR Unlicense"
 chosen = "MIT"
 ships = true
-optional = true
 text = "https://github.com/nothings/stb/blob/master/LICENSE"
 
 [[component]]
-name = "OpenGL headers and loader (in delta-studio)"
-path = "dependencies/submodules/delta-studio/dependencies/libraries/OpenGL"
+name = "Khronos OpenGL headers: glcorearb.h, khrplatform.h (in delta-studio)"
+path = "dependencies/delta-studio/dependencies/khronos"
 licence = "MIT"
 ships = true
-optional = true
 text = "https://github.com/KhronosGroup/OpenGL-Registry/blob/main/LICENSE"
 
 [[component]]
-name = "Vulkan headers and loader import library (in delta-studio)"
-path = "dependencies/submodules/delta-studio/dependencies/libraries/vulkan"
-licence = "Apache-2.0"
+name = "sse2neon (SSE intrinsics on ARM, in delta-studio)"
+path = "dependencies/delta-studio/dependencies/sse2neon"
+licence = "MIT"
 ships = true
-optional = true
-text = "https://github.com/KhronosGroup/Vulkan-Loader/blob/main/LICENSE.txt"
-libs = ["libvulkan", "vulkan-1"]
+text = "dependencies/delta-studio/dependencies/sse2neon/LICENSE"
 
-# Microsoft's DirectX SDK import libraries and headers: not open source, and not GPL. Only the Windows GUI build
-# links them; no game embedding the simulator does. Their DLLs are redistributable only through Microsoft's DirectX
-# redistributable, under its terms.
+# The GUI's typeface. Not an open-source licence, and not copyleft: "free for personal and corporate use and may be
+# redistributed in this unmodified form". The files are the original, unmodified ones.
 [[component]]
-name = "D3DX (in delta-studio; Microsoft DirectX SDK)"
-path = "dependencies/submodules/delta-studio/dependencies/libraries/D3DX"
-licence = "LicenseRef-Microsoft-DirectX-SDK"
-ships = false
-optional = true
-
-[[component]]
-name = "DXGI (in delta-studio; Microsoft DirectX SDK)"
-path = "dependencies/submodules/delta-studio/dependencies/libraries/DXGI"
-licence = "LicenseRef-Microsoft-DirectX-SDK"
-ships = false
-optional = true
-
-[[component]]
-name = "DirectSound (in delta-studio; Microsoft DirectX SDK)"
-path = "dependencies/submodules/delta-studio/dependencies/libraries/DirectSound"
-licence = "LicenseRef-Microsoft-DirectX-SDK"
-ships = false
-optional = true
+name = "Silkscreen typeface, Jason Kottke (the GUI's font)"
+path = "dependencies/delta-studio/engines/basic/fonts/Silkscreen"
+licence = "LicenseRef-Kottke-Silkscreen"
+ships = true
+text = "dependencies/delta-studio/engines/basic/fonts/Silkscreen/Kottke Silkscreen License.txt"
 
 # Video capture for the GUI. It links FFmpeg, which is LGPL (GPL in many builds): it may not be part of anything
 # that ships, so a build with -DDTV=ON fails the check. The pinned commit has no licence file of its own.
@@ -127,7 +111,7 @@ optional = true
 cmake_option = "DTV"
 
 [[component]]
-name = "Discord RPC (the GUI's optional rich presence)"
+name = "Discord RPC (the GUI's optional rich presence; Windows, off by default)"
 path = "dependencies/discord"
 licence = "MIT"
 ships = true
@@ -143,22 +127,14 @@ optional = true
 text = "https://github.com/google/googletest/blob/main/LICENSE"
 
 [[component]]
-name = "Boost.Filesystem (the Windows GUI build, through delta-studio)"
-path = "system:boost"
-licence = "BSL-1.0"
-ships = true
-optional = true
-text = "https://www.boost.org/LICENSE_1_0.txt"
-libs = ["libboost_"]
-
-[[component]]
-name = "SDL2 and SDL2_image (the GUI build, through delta-studio)"
+name = "SDL2 (the GUI application's window, input, audio and OpenGL context)"
 path = "system:sdl2"
 licence = "Zlib"
 ships = true
 optional = true
 text = "https://github.com/libsdl-org/SDL/blob/SDL2/LICENSE.txt"
-libs = ["libSDL2"]
+libs = ["libSDL2", "SDL2.dll", "libSDL3", "SDL3.dll"]
+note = "Linked dynamically. Where the system's SDL2 is sdl2-compat, it loads SDL3 (also Zlib)."
 
 # Sounds: the impulse responses the synthesizer convolves the exhaust with. All are upstream's (Ange Yaghi), under
 # the repository's MIT licence; none was added by this fork.
