@@ -127,6 +127,7 @@ void Synthesizer::initializeImpulseResponse(
     for (unsigned int i = 0; i < sampleCount; ++i) {
         convolution.getImpulseResponse()[i] = volume * impulseResponse[i] / INT16_MAX;
     }
+    convolution.prepare();  // here, not on the render thread's first sample
 }
 
 void Synthesizer::initializeTurbo(int index, double whineFrequency) {

@@ -26,7 +26,11 @@ target_link_libraries(convolution_test PRIVATE engine_sim_warnings)
 if (NOT MSVC)
     target_compile_options(convolution_test PRIVATE $<$<CONFIG:Release>:-O3>)
 endif ()
-if (APPLE)
+# -DENGINE_SIM_POCKETFFT=ON: the pocketfft backend on Apple platforms too (elsewhere it is the only one).
+option(ENGINE_SIM_POCKETFFT "Use pocketfft for the convolution's FFT even where Accelerate is available" OFF)
+if (ENGINE_SIM_POCKETFFT)
+    target_compile_definitions(convolution_test PRIVATE ENGINE_SIM_POCKETFFT)
+elseif (APPLE)
     target_link_libraries(convolution_test PRIVATE "-framework Accelerate")
 endif ()
 

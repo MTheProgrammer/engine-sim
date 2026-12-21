@@ -187,11 +187,7 @@ int main(int argc, char **argv) {
     const std::string wav10kPath = std::string(ENGINE_SIM_ASSETS_DIR) + "/sound-library/smooth/smooth_01.wav";
     if (argc <= 1 && loadWavIr(wav10kPath, &wav10k)) irs.push_back({"smooth_01.wav", wav10k});
 
-#if defined(__APPLE__)
-    const char *backend = "Accelerate vDSP";
-#else
-    const char *backend = "pocketfft";
-#endif
+    const char *backend = ConvolutionFilter::fftBackend();
     std::printf("ConvolutionFilter FFT path (%s, kBlock %d) vs direct form, %zu random samples, max rel RMS %.0e\n",
         backend, TestFilter::block, input.size(), kMaxRelRms);
     bool ok = true;
