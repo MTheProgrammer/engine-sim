@@ -169,10 +169,15 @@ void CombustionChamber::ignite() {
 
         const double afr = m_system.mix().p_o2 / m_system.mix().p_fuel;
         const double equivalenceRatio = afr / m_fuel->getMolecularAfr();
-        if (equivalenceRatio < 0.5) return;
-        else if (equivalenceRatio > 1.9) return;
+        // A spark lights the charge only between these (oxygen to fuel, relative to stoichiometric).
+        constexpr double LeanLimit = 1.9, RichLimit = 0.5;
+        if (equivalenceRatio < RichLimit) return;
+        else if (equivalenceRatio > LeanLimit) return;
 
-        const double idealInert = m_system.mix().p_o2 / 0.7;
+        // Dilution is measured against a reference charge with this much oxygen per unit of inert gas (upstream's
+        // figure; fresh air has 0.27).
+        constexpr double ReferenceOxygenPerInert = 0.7;
+        const double idealInert = m_system.mix().p_o2 / ReferenceOxygenPerInert;
         const double dilution = (m_system.mix().p_inert / idealInert) - 1;
 
         m_flameEvent.lastVolume = getVolume();
@@ -240,10 +245,14 @@ void CombustionChamber::flow(double dt) {
         cylinderHeight * constants::pi * m_head->getCylinderBank()->getBore()
         + m_cylinderCrossSectionSurfaceArea * 2;
 
-    const double dT = units::celcius(90.0) - m_system.temperature();
+    // Heat to the cylinder's walls, which the coolant holds at this temperature; W/(m^2 K).
+    constexpr double WallTemperature = units::celcius(90.0);
+    constexpr double WallHeatTransfer = 100;
+    constexpr double CrankcaseTemperature = units::celcius(25.0);
+    const double dT = WallTemperature - m_system.temperature();
 
-    m_system.changeEnergy(dT * cylinderSurfaceArea * 100 * dt);
-    m_system.flow(m_piston->getBlowbyK(), dt, m_crankcasePressure, units::celcius(25.0));
+    m_system.changeEnergy(dT * cylinderSurfaceArea * WallHeatTransfer * dt);
+    m_system.flow(m_piston->getBlowbyK(), dt, m_crankcasePressure, CrankcaseTemperature);
 
     Intake *intake = m_head->getIntake(m_piston->getCylinderIndex());
     ExhaustSystem *exhaust = m_head->getExhaustSystem(m_piston->getCylinderIndex());
@@ -404,6 +413,7 @@ void CombustionChamber::updateDieselEvent(double dt) {
 
     // Injection: liquid fuel at about injector temperature, taking its latent heat from the charge as it evaporates.
     if (e.injectionRemaining > 0) {
+        constexpr double InjectedFuelTemperature = units::celcius(60.0);
         const double dm = std::fmin(e.injectionRemaining, e.injectionRate * dt);
         const double dn = dm / m_fuel->getMolecularMass();
         GasSystem::Mix fuel;
@@ -412,7 +422,7 @@ void CombustionChamber::updateDieselEvent(double dt) {
         fuel.p_o2 = 0.0;
         m_system.gainN(
             dn,
-            GasSystem::kineticEnergyPerMol(units::celcius(60.0), m_system.degreesOfFreedom()),
+            GasSystem::kineticEnergyPerMol(InjectedFuelTemperature, m_system.degreesOfFreedom()),
             fuel);
         m_system.changeEnergy(-dm * m_fuel->getLatentHeat());
 
@@ -436,6 +446,11 @@ void CombustionChamber::updateDieselEvent(double dt) {
     }
 
     if (e.ignited) {
+        // The least turbulence the diffusion burn mixes with, and the share of the injected fuel left unburnt at
+        // which the event is over.
+        constexpr double MinimumTurbulence = 0.2;
+        constexpr double BurntOutFraction = 1E-3;
+
         const double n_fuel = m_system.n_fuel();
         const double premixed = std::fmin(e.premixed_n, n_fuel)
             * (1 - std::exp(-dt / m_fuel->getPremixedBurnTime()));
@@ -443,23 +458,24 @@ void CombustionChamber::updateDieselEvent(double dt) {
 
         const double turbulence = std::fmax(
             m_meanPistonSpeedToTurbulence->sampleTriangle(calculateMeanPistonSpeed()),
-            0.2);
+            MinimumTurbulence);
         const double mixingRate = m_fuel->getDiffusionBurnRate() * turbulence;
         const double unmixed = std::fmax(n_fuel - premixed - e.premixed_n, 0.0);
         const double diffusion = unmixed * (1 - std::exp(-mixingRate * dt));
 
         burnFuel(premixed + diffusion);
 
-        if (e.injectionRemaining <= 0 && m_system.n_fuel() < 1E-3 * e.injected_n) {
+        if (e.injectionRemaining <= 0 && m_system.n_fuel() < BurntOutFraction * e.injected_n) {
             e.active = false;
             m_lit = false;
         }
     }
 
     if (e.injected_n > 0) {
-        // Air/fuel by mass, counting the fresh air the trapped oxygen stands for (23.2 % O2 by mass).
+        // Air/fuel by mass, counting the fresh air the trapped oxygen stands for.
+        constexpr double OxygenMassFractionOfAir = 0.232;
         m_lastEventAfr =
-            (molar_mass::oxygen * e.trapped_o2_n / 0.232)
+            (molar_mass::oxygen * e.trapped_o2_n / OxygenMassFractionOfAir)
             / (e.injected_n * m_fuel->getMolecularMass());
     }
 }

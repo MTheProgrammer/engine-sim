@@ -34,8 +34,8 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
     m_delayFilters = std::vector<DelayFilter>(static_cast<size_t>(cylinderCount));
 
     // Stiffness and damping of the constraints' position correction.
-    const double ks = 5000;
-    const double kd = 10;
+    constexpr double ks = 5000;
+    constexpr double kd = 10;
 
     for (int i = 0; i < crankCount; ++i) {
         Crankshaft *outputShaft = m_engine->getCrankshaft(0);
@@ -372,7 +372,14 @@ void PistonEngineSimulator::writeToSynthesizer() {
     const int exhaustSystemCount = m_engine->getExhaustSystemCount();
     std::fill(m_exhaustSamples.begin(), m_exhaustSamples.end(), 0.0);
 
-    const double attenuation = std::min(std::abs(filteredEngineSpeed()), 40.0) / 40.0;
+    // The exhaust is silent with the crank still and at full level from this speed (rad/s) up.
+    constexpr double FullSoundSpeed = 40.0;
+    // Exhaust gauge pressure (Pa) to the synthesizer's input, and the weight of the dynamic pressure of the flow
+    // along the pipe, in each direction, beside the static pressure.
+    constexpr double PressureToSample = 1600;
+    constexpr double DynamicPressureWeight = 0.1;
+
+    const double attenuation = std::min(std::abs(filteredEngineSpeed()), FullSoundSpeed) / FullSoundSpeed;
     const double attenuation_3 = attenuation * attenuation * attenuation;
 
     const double timestep = getTimestep();
@@ -389,10 +396,10 @@ void PistonEngineSimulator::writeToSynthesizer() {
             + exhaust->getLength();
 
         double exhaustFlow =
-            attenuation_3 * 1600 * (
+            attenuation_3 * PressureToSample * (
                 1.0 * (chamber->m_exhaustRunnerAndPrimary.pressure() - units::pressure(1.0, units::atm))
-                + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(1.0, 0.0)
-                + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(-1.0, 0.0));
+                + DynamicPressureWeight * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(1.0, 0.0)
+                + DynamicPressureWeight * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(-1.0, 0.0));
 
         const double delayedExhaustPulse =
             m_delayFilters[i].fast_f(exhaustFlow);
