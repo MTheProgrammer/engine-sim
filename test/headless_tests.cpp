@@ -172,3 +172,24 @@ TEST(HeadlessTests, DieselPullBoostsAndRunsLean) {
     EXPECT_LT(torque, 330.0);
     EXPECT_GT(r.at(6.0).afr, 14.5);
 }
+
+TEST(HeadlessTests, DisplacementFromTheGeometry) {
+    struct Case { const char *script; double litres; };
+    // The 2JZ is 86 x 86 mm x 6; the radial 5 x 5.5 in x 9 (its slave rods' strokes differ slightly from the
+    // master's).
+    const Case cases[] = {
+        {"engines/atg-video-2/03_2jz.mr", 2.997},
+        {"engines/atg-video-2/09_radial_9.mr", 15.93},
+        {"engines/atg-video-1/08_radial_5.mr", 8.848},
+        {"engines/atg-video-2/07_gm_ls.mr", 5.329},              // a V8: 3.78 x 3.622 in, shared crank pins
+        {"engines/atg-video-2/02_subaru_ej25_uh.mr", 2.457},     // a boxer: 99.5 x 79 mm x 4
+    };
+    for (const Case &c : cases) {
+        headless::Run r;
+        std::string error;
+        ASSERT_TRUE(r.load(c.script, ENGINE_SIM_ES_DIR, ENGINE_SIM_ASSETS_DIR, 1, &error)) << error;
+        r.engine()->calculateDisplacement();
+        const double litres = units::convert(r.engine()->getDisplacement(), units::L);
+        EXPECT_NEAR(litres, c.litres, 0.02 * c.litres) << c.script;
+    }
+}

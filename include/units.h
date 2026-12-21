@@ -178,4 +178,14 @@ namespace units {
     constexpr double AirMolecularMass = units::mass(28.97, units::g) / units::mol;
 };
 
+// Molar masses for the gauges' air/fuel arithmetic. The premixed (spark-ignition) mixture's stoichiometry is
+// octane's, so its AFR and O2 readings use octane's molar mass whatever Fuel::getMolecularMass says (the default
+// fuel's 100 g/mol sets the energy released per mole burned; reading the gauges with it would shift them by 14 %).
+namespace molar_mass {
+    inline constexpr double octane = units::mass(114.23, units::g);
+    inline constexpr double oxygen = units::mass(31.9988, units::g);
+    inline constexpr double nitrogen = units::mass(28.014, units::g);
+} /* namespace molar_mass */
+
+
 #endif /* ATG_ENGINE_SIM_UNITS_H */

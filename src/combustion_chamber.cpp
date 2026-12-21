@@ -465,9 +465,8 @@ void CombustionChamber::updateDieselEvent(double dt) {
 
     if (e.injected_n > 0) {
         // Air/fuel by mass, counting the fresh air the trapped oxygen stands for (23.2 % O2 by mass).
-        constexpr double oxygenMolarMass = units::mass(31.9988, units::g);
         m_lastEventAfr =
-            (oxygenMolarMass * e.trapped_o2_n / 0.232)
+            (molar_mass::oxygen * e.trapped_o2_n / 0.232)
             / (e.injected_n * m_fuel->getMolecularMass());
     }
 }
@@ -479,15 +478,12 @@ double CombustionChamber::lastEventAfr() const {
     const double totalOxygen = m_flameEvent.globalMix.p_o2 * m_flameEvent.total_n;
     const double totalInert = m_flameEvent.globalMix.p_inert * m_flameEvent.total_n;
 
-    constexpr double octaneMolarMass = units::mass(114.23, units::g);
-    constexpr double oxygenMolarMass = units::mass(31.9988, units::g);
-    constexpr double nitrogenMolarMass = units::mass(28.014, units::g);
 
     if (totalFuel == 0) return 0;
     else {
         return
-            (oxygenMolarMass * totalOxygen + totalInert * nitrogenMolarMass)
-            / (totalFuel * octaneMolarMass);
+            (molar_mass::oxygen * totalOxygen + totalInert * molar_mass::nitrogen)
+            / (totalFuel * molar_mass::octane);
     }
 }
 

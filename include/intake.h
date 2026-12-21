@@ -70,7 +70,6 @@ class Intake : public Part {
         double m_totalFuelInjected;
 
     protected:
-        void processAirOnly(double dt);
         double sourcePressure() const;
         double sourceTemperature() const;
 

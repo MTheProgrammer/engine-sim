@@ -5,6 +5,7 @@
 #include "../include/fuel.h"
 #include "../include/piston_engine_simulator.h"
 
+#include <cfloat>
 #include <cmath>
 #include <assert.h>
 
@@ -190,46 +191,55 @@ double Engine::getThrottlePlateAngle() const {
     return (1 - m_intakes[0].getThrottlePlatePosition()) * (constants::pi / 2);
 }
 
-bool placeRod(
+// Where a rod sits at a crank angle, without the rigid-body solver: its big-end journal (p_x, p_y), its body angle
+// theta (as ConnectingRod::m_body.theta: 0 with the rod along +y) and its piston's position s along the bank. False
+// if the rod cannot reach the bore there. A slave rod hangs from a journal on its master rod, placed first.
+static bool placeRod(
     const ConnectingRod &rod,
     const CylinderBank &bank,
-    const Crankshaft &crankshaft,
     double crankshaftAngle,
     double *p_x,
     double *p_y,
     double *theta,
     double *s)
 {
-    double p_x_0, p_y_0, l_x, l_y, theta_0;
+    const int journal = rod.getJournal();  // as the simulator places it (PistonEngineSimulator::placeCylinder)
     if (rod.getMasterRod() != nullptr) {
-        double s;
+        ConnectingRod *master = rod.getMasterRod();
+        double master_x, master_y, master_theta, master_s;
         const bool succeeded = placeRod(
-            *rod.getMasterRod(),
-            *rod.getMasterRod()->getPiston()->getCylinderBank(),
-            *rod.getCrankshaft(),
+            *master,
+            *master->getPiston()->getCylinderBank(),
             crankshaftAngle,
-            &p_x_0,
-            &p_y_0,
-            &theta_0,
-            &s);
+            &master_x,
+            &master_y,
+            &master_theta,
+            &master_s);
 
         if (!succeeded) {
             return false;
         }
 
-        rod.getMasterRod()->getRodJournalPositionLocal(rod.getPiston()->getCylinderIndex(), &l_x, &l_y);
+        // The journal's position in the master rod's frame is relative to the rod's centre; here the master is
+        // known by its big end, so take it relative to that.
+        double l_x, l_y;
+        master->getRodJournalPositionLocal(journal, &l_x, &l_y);
+        l_y -= master->getBigEndLocal();
+
+        const double dx = std::cos(master_theta);
+        const double dy = std::sin(master_theta);
+        *p_x = master_x + (dx * l_x - dy * l_y);
+        *p_y = master_y + (dy * l_x + dx * l_y);
     }
     else {
-        theta_0 = crankshaftAngle;
-        p_x_0 = rod.getCrankshaft()->getPosX();
-        p_y_0 = rod.getCrankshaft()->getPosY();
-        rod.getCrankshaft()->getRodJournalPositionLocal(rod.getPiston()->getCylinderIndex(), &l_x, &l_y);
-    }
+        double l_x, l_y;
+        rod.getCrankshaft()->getRodJournalPositionLocal(journal, &l_x, &l_y);
 
-    const double dx = std::cos(theta_0);
-    const double dy = std::sin(theta_0);
-    *p_x = p_x_0 + (dx * l_x - dy * l_y);
-    *p_y = p_y_0 + (dy * l_x + dx * l_y);
+        const double dx = std::cos(crankshaftAngle);
+        const double dy = std::sin(crankshaftAngle);
+        *p_x = rod.getCrankshaft()->getPosX() + (dx * l_x - dy * l_y);
+        *p_y = rod.getCrankshaft()->getPosY() + (dy * l_x + dx * l_y);
+    }
 
     // (bank->m_x + bank->m_dx * s - p_x)^2 + (bank->m_y + bank->m_dy * s - p_y)^2 = (rod->m_length)^2
     const double a = bank.getDx() * bank.getDx() + bank.getDy() * bank.getDy();
@@ -248,15 +258,11 @@ bool placeRod(
 
     *s = std::max(s0, s1);
     if (*s < 0) return false;
-   
-    if (s != nullptr) {
-        const double dx = (bank.getX() + bank.getDx() * (*s)) - (*p_x);
-        const double dy = (bank.getY() + bank.getDy() * (*s)) - (*p_y);
 
-        *theta = (dy > 0)
-            ? std::acos(dx)
-            : -std::acos(dx);
-    }
+    // From the big end to the little end (on the bank's axis at s).
+    const double rod_x = (bank.getX() + bank.getDx() * (*s)) - (*p_x);
+    const double rod_y = (bank.getY() + bank.getDy() * (*s)) - (*p_y);
+    *theta = std::atan2(rod_y, rod_x) - constants::pi / 2;
 
     return true;
 }
@@ -267,13 +273,8 @@ void Engine::calculateDisplacement() {
     // numerical approximation.
     constexpr int Resolution = 1000;
 
-    double *min_s = new double[m_cylinderCount];
-    double *max_s = new double[m_cylinderCount];
-
-    for (int i = 0; i < m_cylinderCount; ++i) {
-        min_s[i] = DBL_MAX;
-        max_s[i] = -DBL_MAX;
-    }
+    std::vector<double> min_s(static_cast<size_t>(m_cylinderCount), DBL_MAX);
+    std::vector<double> max_s(static_cast<size_t>(m_cylinderCount), -DBL_MAX);
 
     for (int j = 0; j < Resolution; ++j) {
         const double crankshaftAngle = 2 * (j / static_cast<double>(Resolution)) * constants::pi;
@@ -282,7 +283,6 @@ void Engine::calculateDisplacement() {
             const Piston &piston = m_pistons[i];
             const CylinderBank &bank = *piston.getCylinderBank();
             const ConnectingRod &rod = *piston.getRod();
-            const Crankshaft &shaft = *rod.getCrankshaft();
 
             double p_x, p_y;
             double theta;
@@ -290,7 +290,6 @@ void Engine::calculateDisplacement() {
             if (!placeRod(
                 rod,
                 bank,
-                shaft,
                 crankshaftAngle,
                 &p_x,
                 &p_y,
@@ -365,14 +364,12 @@ double Engine::getIntakeAfr() const {
         totalFuel += m_intakes[i].m_system.n_fuel();
     }
 
-    constexpr double octaneMolarMass = units::mass(114.23, units::g);
-    constexpr double oxygenMolarMass = units::mass(31.9988, units::g);
 
     if (totalFuel == 0) return 0;
     else {
         return
-            (oxygenMolarMass * totalOxygen / 0.21)
-            / (totalFuel * octaneMolarMass);
+            (molar_mass::oxygen * totalOxygen / 0.21)
+            / (totalFuel * molar_mass::octane);
     }
 }
 
@@ -386,18 +383,15 @@ double Engine::getExhaustO2() const {
         totalFuel += m_exhaustSystems[i].m_system.n_fuel();
     }
 
-    constexpr double octaneMolarMass = units::mass(114.23, units::g);
-    constexpr double oxygenMolarMass = units::mass(31.9988, units::g);
-    constexpr double nitrogenMolarMass = units::mass(28.014, units::g);
 
     if (totalFuel == 0) return 0;
     else {
         return
-            (oxygenMolarMass * totalOxygen)
+            (molar_mass::oxygen * totalOxygen)
             / (
-                totalFuel * octaneMolarMass
-                + nitrogenMolarMass * totalInert
-                + oxygenMolarMass * totalOxygen);
+                totalFuel * molar_mass::octane
+                + molar_mass::nitrogen * totalInert
+                + molar_mass::oxygen * totalOxygen);
     }
 }
 

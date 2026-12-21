@@ -62,27 +62,26 @@ void Intake::destroy() {
     /* void */
 }
 
-void Intake::process(double dt) {
-    if (!m_premixFuel) {
-        processAirOnly(dt);
-        return;
+namespace {
+    // Air (taken as 3 parts inert to 1 of oxygen) with `afr` mol of it per mol of fuel; no fuel at all without one.
+    GasSystem::Mix airFuelMix(double afr, bool withFuel) {
+        const double p_air = withFuel ? afr / (1 + afr) : 1.0;
+        GasSystem::Mix mix;
+        mix.p_fuel = 1 - p_air;
+        mix.p_inert = p_air * 0.75;
+        mix.p_o2 = p_air * 0.25;
+        return mix;
     }
+}
 
-    const double ideal_afr = 0.8 * m_molecularAfr * 4;
-    const double current_afr = (m_system.mix().p_o2 + m_system.mix().p_inert) / m_system.mix().p_fuel;
-
-    const double p_air = ideal_afr / (1 + ideal_afr);
-    GasSystem::Mix fuelAirMix;
-    fuelAirMix.p_fuel = 1 - p_air;
-    fuelAirMix.p_inert = p_air * 0.75;
-    fuelAirMix.p_o2 = p_air * 0.25;
-
-    const double idle_afr = 2.0;
-    const double p_idle_air = idle_afr / (1 + idle_afr);
-    GasSystem::Mix fuelMix;
-    fuelMix.p_fuel = (1.0 - p_idle_air);
-    fuelMix.p_inert = p_idle_air * 0.75;
-    fuelMix.p_o2 = p_idle_air * 0.25;
+void Intake::process(double dt) {
+    // What comes past the throttle plate: the carburettor's (or port injection's) mixture, slightly rich of ideal,
+    // or air alone when the fuel is injected into the cylinders (a diesel).
+    constexpr double MainCircuitRichness = 0.8;  // air per fuel, as a share of the ideal
+    constexpr double IdleCircuitAfr = 2.0;       // mol of air per mol of fuel: the idle circuit is very rich
+    const double mainAfr = MainCircuitRichness * m_molecularAfr * 4;
+    const GasSystem::Mix mainMix = airFuelMix(mainAfr, m_premixFuel);
+    const GasSystem::Mix idleMix = airFuelMix(IdleCircuitAfr, true);
 
     const double throttle = getThrottlePlatePosition();
     const double flowAttenuation = std::cos(throttle * constants::pi / 2);
@@ -93,55 +92,31 @@ void Intake::process(double dt) {
     flowParams.direction_x = 0.0;
     flowParams.direction_y = -1.0;
     flowParams.dt = dt;
-
-    m_atmosphere.reset(sourcePressure(), sourceTemperature(), fuelAirMix);
     flowParams.system_0 = &m_atmosphere;
     flowParams.system_1 = &m_system;
+
+    m_atmosphere.reset(sourcePressure(), sourceTemperature(), mainMix);
     flowParams.k_flow = flowAttenuation * m_inputFlowK;
     m_flow = m_system.flow(flowParams);
 
-    m_atmosphere.reset(sourcePressure(), sourceTemperature(), fuelMix);
-    flowParams.system_0 = &m_atmosphere;
-    flowParams.system_1 = &m_system;
-    flowParams.k_flow = m_idleFlowK;
-    const double idleCircuitFlow = m_system.flow(flowParams);
+    // The idle circuit bypasses the plate; an air-only intake has none.
+    double idleCircuitFlow = 0.0;
+    if (m_premixFuel) {
+        m_atmosphere.reset(sourcePressure(), sourceTemperature(), idleMix);
+        flowParams.k_flow = m_idleFlowK;
+        idleCircuitFlow = m_system.flow(flowParams);
+    }
 
     m_system.dissipateExcessVelocity();
     m_system.updateVelocity(dt, m_velocityDecay);
 
     if (m_flow > 0) {
-        m_totalFuelInjected += fuelAirMix.p_fuel * m_flow;
+        m_totalFuelInjected += mainMix.p_fuel * m_flow;
     }
 
     if (idleCircuitFlow > 0) {
-        m_totalFuelInjected += fuelMix.p_fuel * idleCircuitFlow;
+        m_totalFuelInjected += idleMix.p_fuel * idleCircuitFlow;
     }
-}
-
-void Intake::processAirOnly(double dt) {
-    GasSystem::Mix air;
-    air.p_fuel = 0.0;
-    air.p_inert = 0.75;
-    air.p_o2 = 0.25;
-
-    const double throttle = getThrottlePlatePosition();
-    const double flowAttenuation = std::cos(throttle * constants::pi / 2);
-
-    GasSystem::FlowParameters flowParams;
-    flowParams.crossSectionArea_0 = units::area(10, units::m2);
-    flowParams.crossSectionArea_1 = m_crossSectionArea;
-    flowParams.direction_x = 0.0;
-    flowParams.direction_y = -1.0;
-    flowParams.dt = dt;
-
-    m_atmosphere.reset(sourcePressure(), sourceTemperature(), air);
-    flowParams.system_0 = &m_atmosphere;
-    flowParams.system_1 = &m_system;
-    flowParams.k_flow = flowAttenuation * m_inputFlowK;
-    m_flow = m_system.flow(flowParams);
-
-    m_system.dissipateExcessVelocity();
-    m_system.updateVelocity(dt, m_velocityDecay);
 }
 
 double Intake::sourcePressure() const {
