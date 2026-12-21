@@ -14,6 +14,7 @@ project(engine_render CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # scripts/check_licenses.py reads which files the build compiles
 if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif ()
@@ -100,4 +101,14 @@ if (ENGINE_SIM_TESTS)
     enable_testing()
     include(GoogleTest)
     gtest_discover_tests(engine_sim_tests DISCOVERY_TIMEOUT 60)
+endif ()
+
+# No GPL or LGPL code in what ships (dependencies/licenses.toml): this build's compiled files and options checked.
+find_package(Python3 3.11 COMPONENTS Interpreter)
+if (Python3_FOUND)
+    add_test(NAME licenses_self_test COMMAND Python3::Interpreter ${ENGINE_SIM_ROOT}/scripts/check_licenses.py --self-test)
+    add_test(NAME licenses COMMAND Python3::Interpreter ${ENGINE_SIM_ROOT}/scripts/check_licenses.py
+        --build ${CMAKE_CURRENT_BINARY_DIR} --binary $<TARGET_FILE:engine_render>)
+else ()
+    message(WARNING "engine_render: no Python >= 3.11, the licence check (scripts/check_licenses.py) is not a test")
 endif ()
