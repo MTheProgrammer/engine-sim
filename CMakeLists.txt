@@ -228,6 +228,7 @@ add_executable(engine-sim-test
     test/gas_system_tests.cpp
     test/function_test.cpp
     test/synthesizer_tests.cpp
+    test/injection_pump_tests.cpp
     test/turbo_intake_tests.cpp
 )
 

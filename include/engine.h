@@ -10,6 +10,7 @@
 #include "cylinder_head.h"
 #include "exhaust_system.h"
 #include "ignition_module.h"
+#include "injection_pump.h"
 #include "intake.h"
 #include "combustion_chamber.h"
 #include "units.h"
@@ -77,7 +78,7 @@ class Engine : public Part {
 
         virtual double getManifoldPressure() const;
         virtual double getIntakeAfr() const;
-        bool isCompressionIgnition() const { return m_ignitionModule.isCompressionIgnition(); }
+        bool isCompressionIgnition() const { return m_hasInjectionPump; }
         virtual double getExhaustO2() const;
         virtual double getRpm() const;
         virtual double getSpeed() const;
@@ -108,6 +109,10 @@ class Engine : public Part {
         Piston *getPiston(int i) const { return &m_pistons[i]; }
         ConnectingRod *getConnectingRod(int i) const { return &m_connectingRods[i]; }
         IgnitionModule *getIgnitionModule() { return &m_ignitionModule; }
+
+        // Makes this a compression-ignition engine (see InjectionPump); nullptr on a spark-ignition engine.
+        void setInjectionPump(const InjectionPump::Parameters &params);
+        InjectionPump *getInjectionPump() { return m_hasInjectionPump ? &m_injectionPump : nullptr; }
         ExhaustSystem *getExhaustSystem(int i) const { return &m_exhaustSystems[i]; }
         Intake *getIntake(int i) const { return &m_intakes[i]; }
         Turbocharger *getTurbocharger(int i) const { return &m_turbochargers[i]; }
@@ -158,6 +163,8 @@ class Engine : public Part {
         int m_turbochargerCount;
 
         IgnitionModule m_ignitionModule;
+        InjectionPump m_injectionPump;
+        bool m_hasInjectionPump;
         Fuel m_fuel;
 
         Throttle *m_throttle;

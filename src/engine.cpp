@@ -36,6 +36,7 @@ Engine::Engine() {
 
     m_throttle = nullptr;
     m_throttleValue = 0.0;
+    m_hasInjectionPump = false;
 
     m_initialSimulationFrequency = 10000.0;
     m_initialHighFrequencyGain = 0.01;
@@ -97,6 +98,11 @@ void Engine::initialize(const Parameters &params) {
     }
 
     setRandomSeed(1);
+}
+
+void Engine::setInjectionPump(const InjectionPump::Parameters &params) {
+    m_injectionPump.initialize(params);
+    m_hasInjectionPump = true;
 }
 
 void Engine::setRandomSeed(uint32_t seed) {

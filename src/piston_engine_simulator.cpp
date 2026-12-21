@@ -278,15 +278,16 @@ void PistonEngineSimulator::simulateStep_() {
     im->update(timestep);
 
     const int cylinderCount = m_engine->getCylinderCount();
-    const bool compressionIgnition = im->isCompressionIgnition();
+    InjectionPump *pump = m_engine->getInjectionPump();
+    const bool compressionIgnition = pump != nullptr;
     // Engine::getThrottle is the plate's closure (1: shut); this is how far the pedal is down.
     const double pedal = 1.0 - m_engine->getThrottle();
     for (int i = 0; i < cylinderCount; ++i) {
         if (im->getIgnitionEvent(i)) {
             if (compressionIgnition) {
                 m_engine->getChamber(i)->startInjection(
-                    im->getInjectionQuantity(pedal),
-                    im->getInjectionRate());
+                    pump->getInjectionQuantity(pedal),
+                    pump->getInjectionRate());
             }
             else {
                 m_engine->getChamber(i)->ignite();

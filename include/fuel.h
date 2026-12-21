@@ -29,7 +29,7 @@ class Fuel {
             double o2PerFuel = 25.0 / 2;
             double productsPerReactants = (16.0 + 18.0) / (25 + 2);
 
-            // Compression ignition (used only when the ignition module is a diesel injection pump).
+            // Compression ignition (used only on an engine with an InjectionPump).
             // Ignition delay: tau = A * (P / 1 atm)^-n * exp(T_a / T) (Wolfer).
             double ignitionDelayA = 0.08 * units::sec / 1000.0;
             double ignitionDelayPressureExponent = 1.02;
