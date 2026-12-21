@@ -24,8 +24,9 @@
 >
 > - **The application on Windows, macOS and Linux**: the GUI runs on SDL2 and OpenGL 4.1 (a modified copy of
 >   delta-studio in `dependencies/delta-studio/`, see its README), and takes an engine script on the command line:
->   `engine-sim-app assets/engines/diesel/03_vw_passat_19_tdi_afn.mr`. It does not yet show the turbocharger or
->   diesel state.
+>   `engine-sim-app assets/engines/diesel/03_vw_passat_19_tdi_afn.mr`. With a turbocharger the manifold
+>   gauge becomes a boost gauge (`boost_units` in the script's settings: psi or kPa); a diesel's ignition lamps and
+>   switch are labelled as its injection.
 > - **A licence check** (`scripts/check_licenses.py`, a test): nothing that ships is GPL or LGPL, and every
 >   third-party component is listed in `dependencies/licenses.toml`.
 >

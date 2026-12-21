@@ -1,6 +1,9 @@
+#include "../include/turbocharger.h"
 #include "../include/right_gauge_cluster.h"
 
 #include <climits>
+#include <algorithm>
+#include <cmath>
 
 #include "../include/units.h"
 #include "../include/gauge.h"
@@ -45,6 +48,7 @@ void RightGaugeCluster::initialize(EngineSimApplication *app) {
 
     m_speedUnits = app->getAppSettings()->speedUnits;
     m_pressureUnits = app->getAppSettings()->pressureUnits;
+    m_boostUnits = app->getAppSettings()->boostUnits;
     m_combusionChamberStatus->m_engine = m_engine;
 
     constexpr float shortenAngle = (float)units::angle(1.0, units::deg);
@@ -189,6 +193,49 @@ void RightGaugeCluster::render() {
 
 void RightGaugeCluster::setEngine(Engine *engine) {
     m_engine = engine;
+    setUnits();
+}
+
+double RightGaugeCluster::getMaxBoost() const {
+    double maxBoost = 0.0;
+    if (m_engine != nullptr) {
+        for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
+            maxBoost = std::fmax(maxBoost, m_engine->getTurbocharger(i)->getParameters().maxBoost);
+        }
+    }
+
+    return maxBoost;
+}
+
+void RightGaugeCluster::setBoostGauge(double maxBoost) {
+    constexpr float shortenAngle = (float)units::angle(1.0, units::deg);
+
+    // The gauge's scale is in whole numbers: psi, or kPa for the metric settings ("kPa", "bar", "mbar").
+    const bool metric = m_boostUnits == "kPa" || m_boostUnits == "bar" || m_boostUnits == "mbar";
+    const double unit = metric ? units::kPa : units::psi;
+    const int major = metric ? 50 : 5;
+    const int vacuum = metric ? -100 : -15;
+    const float setPoint = (float)units::convert(maxBoost, unit);
+    const int top = std::max(2 * major, (int)std::ceil(setPoint * 1.25f / major) * major);
+
+    m_isBoostGauge = true;
+    m_isAbsolute = false;
+    m_manifoldVacuumGauge->m_title = "BOOST";
+    m_manifoldVacuumGauge->m_unit = metric ? "kPa" : "psi";
+    m_manifoldVacuumGauge->m_precision = metric ? 0 : 1;
+    m_manifoldVacuumGauge->m_gauge->m_min = vacuum;
+    m_manifoldVacuumGauge->m_gauge->m_max = top;
+    m_manifoldVacuumGauge->m_gauge->m_minorStep = metric ? 10 : 1;
+    m_manifoldVacuumGauge->m_gauge->m_majorStep = major;
+    m_manifoldVacuumGauge->m_gauge->setBandCount(4);
+    m_manifoldVacuumGauge->m_gauge->setBand(  // vacuum
+        { m_app->getBlue(), (float)vacuum, -0.1f * major, 3.0f, 6.0f, shortenAngle, shortenAngle }, 0);
+    m_manifoldVacuumGauge->m_gauge->setBand(  // on boost
+        { m_app->getForegroundColor(), 0.1f * major, 0.8f * setPoint, 3.0f, 6.0f, shortenAngle, shortenAngle }, 1);
+    m_manifoldVacuumGauge->m_gauge->setBand(  // the wastegate is about to open
+        { m_app->getOrange(), 0.8f * setPoint, setPoint, 3.0f, 6.0f, shortenAngle, shortenAngle }, 2);
+    m_manifoldVacuumGauge->m_gauge->setBand(  // above its set point
+        { m_app->getRed(), setPoint, (float)top, 3.0f, 6.0f, shortenAngle, shortenAngle }, 3);
 }
 
 void RightGaugeCluster::renderTachSpeedCluster(const Bounds &bounds) {
@@ -248,7 +295,12 @@ void RightGaugeCluster::renderFuelAirCluster(const Bounds &bounds) {
     m_manifoldVacuumGauge->m_bounds = manifoldVacuum;
 
     const double vacuumReading = getManifoldPressureWithUnits(ambientPressure);
-    if (m_isAbsolute) {
+    if (m_isBoostGauge) {
+        m_manifoldVacuumGauge->m_gauge->m_value = static_cast<float>(units::convert(
+            getManifoldPressure() - ambientPressure,
+            (m_manifoldVacuumGauge->m_unit == "kPa") ? units::kPa : units::psi));
+    }
+    else if (m_isAbsolute) {
         m_manifoldVacuumGauge->m_gauge->m_value = static_cast<float>(vacuumReading);
     }
     else {
@@ -331,6 +383,18 @@ void RightGaugeCluster::setUnits() {
     m_speedometer->m_unit = (m_speedUnits == "mph")
         ? "mph"
         : "kph";
+
+    const double maxBoost = getMaxBoost();
+    if (maxBoost > 0.0) {
+        setBoostGauge(maxBoost);
+        return;
+    }
+
+    // The manifold pressure gauge of an engine without a turbocharger (as it is after a boost gauge, too).
+    m_isBoostGauge = false;
+    m_manifoldVacuumGauge->m_title = "MANIFOLD PRESSURE";
+    m_manifoldVacuumGauge->m_precision = 0;
+    m_manifoldVacuumGauge->m_gauge->setBandCount(5);
 
     if (m_pressureUnits == "kPa") {
         m_isAbsolute = true;

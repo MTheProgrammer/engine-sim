@@ -980,8 +980,8 @@ void EngineSimApplication::processEngineInput() {
             !m_simulator->getEngine()->getIgnitionModule()->m_enabled;
 
         const std::string msg = m_simulator->getEngine()->getIgnitionModule()->m_enabled
-            ? "IGNITION ENABLED"
-            : "IGNITION DISABLED";
+            ? (m_iceEngine->isCompressionIgnition() ? "INJECTION ENABLED" : "IGNITION ENABLED")
+            : (m_iceEngine->isCompressionIgnition() ? "INJECTION DISABLED" : "IGNITION DISABLED");
         m_infoCluster->setLogMessage(msg);
     }
 

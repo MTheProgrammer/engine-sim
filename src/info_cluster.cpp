@@ -2,6 +2,7 @@
 
 #include "../include/engine_sim_application.h"
 
+#include <cmath>
 #include <sstream>
 #include <iomanip>
 
@@ -68,13 +69,6 @@ void InfoCluster::render() {
     const Bounds engineInfoBounds = grid.get(m_bounds, 0, 2, 6, 1);
     drawFrame(engineInfoBounds, 1.0f, m_app->getForegroundColor(), m_app->getBackgroundColor());
 
-    drawAlignedText(
-        (m_engine != nullptr) ? m_engine->getName() : "<NO ENGINE>",
-        engineInfoBounds.inset(10.0f),
-        24.0f,
-        Bounds::lm,
-        Bounds::lm);
-
     std::stringstream ss;
     if (m_engine != nullptr) {
         ss << std::fixed;
@@ -91,6 +85,21 @@ void InfoCluster::render() {
     else {
         ss << "N/A";
     }
+
+    // A long name is drawn smaller, so that it does not run into the displacement.
+    const std::string name = (m_engine != nullptr) ? m_engine->getName() : "<NO ENGINE>";
+    const float available = unitsToPixels(getRenderBounds(engineInfoBounds.inset(10.0f))).width()
+        - m_app->getTextRenderer()->CalculateWidth(ss.str(), 24.0f) - 24.0f;
+    const float nameWidth = m_app->getTextRenderer()->CalculateWidth(name, 24.0f);
+    const float nameHeight = (nameWidth > available && nameWidth > 0.0f)
+        ? std::fmax(12.0f, 24.0f * available / nameWidth)
+        : 24.0f;
+    drawAlignedText(
+        name,
+        engineInfoBounds.inset(10.0f),
+        nameHeight,
+        Bounds::lm,
+        Bounds::lm);
 
     drawAlignedText(
         ss.str(),
