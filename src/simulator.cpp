@@ -228,6 +228,9 @@ void Simulator::simulateStep_() {
 }
 
 void Simulator::updateFilteredEngineSpeed(double dt) {
-    const double alpha = dt / (100 + dt);
-    m_filteredEngineSpeed = alpha * m_filteredEngineSpeed + (1 - alpha) * m_engine->getRpm();
+    // One-pole low-pass, time constant 10 ms. (It was alpha = dt / (100 + dt) with the weights the other way round,
+    // which passed the raw speed through; the 100 reads as the intended rate, 1 / RC.)
+    constexpr double TimeConstant = 1.0 / 100;
+    const double alpha = dt / (TimeConstant + dt);
+    m_filteredEngineSpeed += alpha * (m_engine->getRpm() - m_filteredEngineSpeed);
 }

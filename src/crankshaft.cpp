@@ -70,8 +70,10 @@ double Crankshaft::getAngle() const {
 }
 
 double Crankshaft::getCycleAngle(double offset) {
-    const double wrapped = std::fmod(-getAngle() + offset, 4 * constants::pi);
-    return (wrapped < 0)
-        ? wrapped + 4 * constants::pi
-        : wrapped;
+    // In [0, 4 pi): a tiny negative remainder plus 4 pi rounds to 4 pi itself, which callers that index a table
+    // by the cycle angle would take one past its end.
+    const double cycle = 4 * constants::pi;
+    double wrapped = std::fmod(-getAngle() + offset, cycle);
+    if (wrapped < 0) wrapped += cycle;
+    return (wrapped >= cycle) ? 0.0 : wrapped;
 }

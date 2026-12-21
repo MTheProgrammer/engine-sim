@@ -149,6 +149,7 @@ void Synthesizer::destroy() {
 
     for (int i = 0; i < m_inputChannelCount; ++i) {
         m_inputChannels[i].data.destroy();
+        delete[] m_inputChannels[i].transferBuffer;
         m_filters[i].convolution.destroy();
     }
 
@@ -294,15 +295,19 @@ void Synthesizer::renderAudio() {
     std::unique_lock<std::mutex> lk0(m_lock0);
 
     m_cv0.wait(lk0, [this] {
+        // Without an input channel (an engine with no exhaust system) there is nothing to render, ever.
         const bool inputAvailable =
-            m_inputChannels[0].data.size() > 0
+            m_inputChannelCount > 0
+            && m_inputChannels[0].data.size() > 0
             && m_audioBuffer.size() < 2000;
         return !m_run || (inputAvailable && !m_processed);
     });
 
-    const int n = std::min(
-        std::max(0, 2000 - (int)m_audioBuffer.size()),
-        (int)m_inputChannels[0].data.size());
+    const int n = (m_inputChannelCount > 0)
+        ? std::min(
+            std::max(0, 2000 - (int)m_audioBuffer.size()),
+            (int)m_inputChannels[0].data.size())
+        : 0;
 
     for (int i = 0; i < m_inputChannelCount; ++i) {
         m_inputChannels[i].data.read(n, m_inputChannels[i].transferBuffer);
@@ -379,7 +384,7 @@ int16_t Synthesizer::renderAudio(int inputSample) {
 
         const float noise = 2.0 * ((double)rand() / RAND_MAX) - 1.0;
         const float r =
-            m_filters->airNoiseLowPass.fast_f(noise);
+            m_filters[i].airNoiseLowPass.fast_f(noise);
         const float r_mixed =
             airNoise * r + (1 - airNoise);
 
