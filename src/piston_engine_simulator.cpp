@@ -241,8 +241,8 @@ void PistonEngineSimulator::placeAndInitialize() {
 
     m_engine->getIgnitionModule()->reset();
 
-    m_exhaustFlowStagingBuffer = new double[
-        m_engine->getExhaustSystemCount() + m_engine->getTurbochargerCount() * Turbocharger::ControlCount];
+    m_exhaustFlowStagingBuffer = new double[m_engine->getExhaustSystemCount()];
+    m_turboControls.assign(static_cast<size_t>(m_engine->getTurbochargerCount()), TurboControls());
 }
 
 void PistonEngineSimulator::placeCylinder(int i) {
@@ -439,9 +439,8 @@ void PistonEngineSimulator::writeToSynthesizer() {
     }
 
     for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
-        m_engine->getTurbocharger(i)->getControls(
-            m_exhaustFlowStagingBuffer + exhaustSystemCount + i * Turbocharger::ControlCount);
+        m_turboControls[static_cast<size_t>(i)] = m_engine->getTurbocharger(i)->getControls();
     }
 
-    synthesizer().writeInput(m_exhaustFlowStagingBuffer);
+    synthesizer().writeInput(m_exhaustFlowStagingBuffer, m_turboControls.data());
 }

@@ -17,6 +17,7 @@
 #include "scs.h"
 
 #include <chrono>
+#include <vector>
 
 class PistonEngineSimulator : public Simulator {
     public:
@@ -68,6 +69,7 @@ class PistonEngineSimulator : public Simulator {
         Vehicle *m_vehicle;
 
         double *m_exhaustFlowStagingBuffer;
+        std::vector<TurboControls> m_turboControls;  // this step's, one per turbocharger
 
         int m_fluidSimulationSteps;
 };

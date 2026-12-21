@@ -3,7 +3,31 @@
 
 #include <cstdint>
 
-// Audio-rate synthesis of a turbocharger from its control values (Turbocharger::Control): the compressor whine
+// What a turbocharger sounds like at one moment: the simulation publishes one per step (Turbocharger::getControls),
+// the synthesizer resamples them to the audio rate and TurboSound renders them.
+struct TurboControls {
+    float shaftSpeed = 0;   // 0..1 of full shaft speed (the whine's pitch)
+    float whine = 0;        // amplitude
+    float whoosh = 0;       // amplitude
+    float blowOff = 0;      // amplitude
+    float flutter = 0;      // amplitude
+    float flutterRate = 0;  // Hz
+    float wastegate = 0;    // amplitude
+
+    static TurboControls lerp(const TurboControls &a, const TurboControls &b, float f) {
+        TurboControls c;
+        c.shaftSpeed = a.shaftSpeed + (b.shaftSpeed - a.shaftSpeed) * f;
+        c.whine = a.whine + (b.whine - a.whine) * f;
+        c.whoosh = a.whoosh + (b.whoosh - a.whoosh) * f;
+        c.blowOff = a.blowOff + (b.blowOff - a.blowOff) * f;
+        c.flutter = a.flutter + (b.flutter - a.flutter) * f;
+        c.flutterRate = a.flutterRate + (b.flutterRate - a.flutterRate) * f;
+        c.wastegate = a.wastegate + (b.wastegate - a.wastegate) * f;
+        return c;
+    }
+};
+
+// Audio-rate synthesis of a turbocharger from its controls: the compressor whine
 // (a tone at the shaft's pitch), the intake whoosh (band-passed noise rising with shaft speed), the blow-off valve's
 // vent (a band of hiss), compressor surge (noise chopped at the surge rate) and wastegate hiss. Output is about -1..1.
 // No allocation; deterministic for a given seed.
@@ -25,10 +49,12 @@ class TurboSound {
         };
 
     public:
+        static constexpr double DefaultWhineFrequency = 7000.0;  // at full shaft speed, Hz
+
         TurboSound();
 
         void initialize(double whineFrequency, double sampleRate, uint32_t seed);
-        float render(const float *controls);
+        float render(const TurboControls &controls);
 
     protected:
         float noise();

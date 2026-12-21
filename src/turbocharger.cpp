@@ -129,13 +129,15 @@ double Turbocharger::getExhaustBackPressure() const {
         : atmosphere;
 }
 
-void Turbocharger::getControls(double *controls) const {
+TurboControls Turbocharger::getControls() const {
     const double v = m_params.volume;
-    controls[ShaftSpeed] = m_shaft;
-    controls[Whine] = v * m_params.whineVolume * m_energy * (0.35 + 0.65 * m_opening);
-    controls[Whoosh] = v * m_params.whooshVolume * m_energy * m_opening;
-    controls[BlowOff] = v * m_params.blowOffVolume * m_blowOff;
-    controls[Flutter] = v * m_params.flutterVolume * m_flutter;
-    controls[FlutterRate] = 26.0 - 12.0 * std::min(m_flutter, 1.0);
-    controls[Wastegate] = v * m_params.wastegateVolume * m_wastegate * m_opening * m_energy;
+    TurboControls controls;
+    controls.shaftSpeed = static_cast<float>(m_shaft);
+    controls.whine = static_cast<float>(v * m_params.whineVolume * m_energy * (0.35 + 0.65 * m_opening));
+    controls.whoosh = static_cast<float>(v * m_params.whooshVolume * m_energy * m_opening);
+    controls.blowOff = static_cast<float>(v * m_params.blowOffVolume * m_blowOff);
+    controls.flutter = static_cast<float>(v * m_params.flutterVolume * m_flutter);
+    controls.flutterRate = static_cast<float>(26.0 - 12.0 * std::min(m_flutter, 1.0));
+    controls.wastegate = static_cast<float>(v * m_params.wastegateVolume * m_wastegate * m_opening * m_energy);
+    return controls;
 }

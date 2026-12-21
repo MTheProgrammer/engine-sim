@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_TURBOCHARGER_H
 #define ATG_ENGINE_SIM_TURBOCHARGER_H
 
+#include "turbo_sound.h"
 #include "units.h"
 
 // A turbocharger. Its shaft spools from the exhaust gas leaving the exhaust systems it is attached to (molar flow and
@@ -11,7 +12,7 @@
 // `turbo` draws its air at the boost pressure instead (heated by the compression, cooled again by an intercooler),
 // and the exhaust systems driving it then vent against the turbine's back pressure.
 //
-// Each simulation step it publishes ControlCount control values, which the synthesizer turns into audio (TurboSound).
+// Each simulation step it publishes its TurboControls, which the synthesizer turns into audio (TurboSound).
 class Turbocharger {
     public:
         struct Parameters {
@@ -37,7 +38,7 @@ class Turbocharger {
             bool blowOffValve = true;
 
             // Pitch of the audible compressor whine at full shaft speed.
-            double whineFrequency = 7000.0;
+            double whineFrequency = TurboSound::DefaultWhineFrequency;
 
             // Charge air (only when an intake draws from it): the compressor's isentropic efficiency, the
             // intercooler's effectiveness (0: none, 1: back to ambient), and the turbine's back pressure in the
@@ -54,18 +55,6 @@ class Turbocharger {
             double wastegateVolume = 1.0;
         };
 
-        // The values the synthesizer receives each step, in this order.
-        enum Control {
-            ShaftSpeed,     // s: 0..1 of full shaft speed (the whine's pitch)
-            Whine,          // amplitude
-            Whoosh,         // amplitude
-            BlowOff,        // amplitude
-            Flutter,        // amplitude
-            FlutterRate,    // Hz
-            Wastegate,      // amplitude
-            ControlCount
-        };
-
     public:
         Turbocharger();
         ~Turbocharger();
@@ -80,7 +69,8 @@ class Turbocharger {
         // Once per simulation step, after the fluid substeps; throttleOpening is 0 (closed) .. 1 (open).
         void process(double dt, double throttleOpening);
 
-        void getControls(double *controls) const;
+        // What the synthesizer renders for this step.
+        TurboControls getControls() const;
 
         double getShaftFraction() const { return m_shaft; }
         double getShaftSpeed() const { return m_shaft * m_params.maxShaftSpeed; }

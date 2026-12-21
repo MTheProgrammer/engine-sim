@@ -1,18 +1,29 @@
 #include "../include/synthesizer.h"
 
-#include "../include/turbocharger.h"
 #include "../include/utilities.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstring>
 
 #undef min
 #undef max
 
+namespace {
+    // The render thread keeps this many samples ahead of the reader, no more (latency).
+    constexpr int kRenderAhead = 2000;
+
+    // Impulse responses are cut after their last sample above this level, and at this length.
+    constexpr int kImpulseResponseFloor = 100;
+    constexpr unsigned int kImpulseResponseMaxSamples = 10000;
+
+    // With a turbocharger the engine leaves some headroom for it.
+    constexpr float kEngineShareWithTurbo = 0.75f;
+    constexpr float kTurboShare = 0.35f;
+}
+
 Synthesizer::Synthesizer() {
-    m_inputChannels = nullptr;
-    m_inputChannelCount = 0;
     m_inputBufferSize = 0;
     m_inputWriteOffset = 0.0;
     m_inputSamplesRead = 0;
@@ -25,20 +36,18 @@ Synthesizer::Synthesizer() {
     m_lastInputSampleOffset = 0.0;
 
     m_run = true;
+    m_processed = true;
     m_thread = nullptr;
-    m_filters = nullptr;
 }
 
 Synthesizer::~Synthesizer() {
-    assert(m_inputChannels == nullptr);
+    assert(m_inputChannels.empty());
     assert(m_thread == nullptr);
-    assert(m_filters == nullptr);
+    assert(m_filters.empty());
 }
 
 void Synthesizer::initialize(const Parameters &p) {
-    m_inputChannelCount = p.inputChannelCount;
     m_inputBufferSize = p.inputBufferSize;
-    m_inputWriteOffset = p.inputBufferSize;
     m_audioBufferSize = p.audioBufferSize;
     m_inputSampleRate = p.inputSampleRate;
     m_audioSampleRate = p.audioSampleRate;
@@ -46,48 +55,48 @@ void Synthesizer::initialize(const Parameters &p) {
     m_renderParameters = m_audioParameters;
 
     m_inputSamplesRead = 0;
-
     m_inputWriteOffset = 0;
+    m_lastInputSampleOffset = 0;
     m_processed = true;
+    m_latency = 0;
 
     m_audioBuffer.initialize(p.audioBufferSize);
-    m_inputChannels = new InputChannel[p.inputChannelCount];
-    for (int i = 0; i < p.inputChannelCount; ++i) {
-        m_inputChannels[i].transferBuffer = new float[p.inputBufferSize];
-        m_inputChannels[i].data.initialize(p.inputBufferSize);
+
+    const size_t inputBufferSize = static_cast<size_t>(p.inputBufferSize);
+    m_inputChannels = std::vector<Channel<double, float>>(static_cast<size_t>(p.inputChannelCount));
+    for (Channel<double, float> &channel : m_inputChannels) {
+        channel.transferBuffer.resize(inputBufferSize);
+        channel.data.initialize(inputBufferSize);
     }
 
-    m_turboCount = p.turboCount;
-    m_controlChannelCount = p.turboCount * Turbocharger::ControlCount;
-    if (m_controlChannelCount > 0) {
-        m_controlChannels = new InputChannel[m_controlChannelCount];
-        for (int i = 0; i < m_controlChannelCount; ++i) {
-            m_controlChannels[i].transferBuffer = new float[p.inputBufferSize];
-            m_controlChannels[i].data.initialize(p.inputBufferSize);
-        }
-        m_turboSounds = new TurboSound[m_turboCount];
-        for (int i = 0; i < m_turboCount; ++i) {
-            m_turboSounds[i].initialize(Turbocharger::Parameters().whineFrequency, m_audioSampleRate,
-                static_cast<uint32_t>(i + 1));
-        }
+    const size_t turboCount = static_cast<size_t>(p.turboCount);
+    m_turboChannels = std::vector<Channel<TurboControls, TurboControls>>(turboCount);
+    for (Channel<TurboControls, TurboControls> &channel : m_turboChannels) {
+        channel.transferBuffer.resize(inputBufferSize);
+        channel.data.initialize(inputBufferSize);
+    }
+    m_turboSounds = std::vector<TurboSound>(turboCount);
+    for (size_t i = 0; i < turboCount; ++i) {
+        m_turboSounds[i].initialize(TurboSound::DefaultWhineFrequency, m_audioSampleRate,
+            static_cast<uint32_t>(i + 1));
     }
 
-    m_filters = new ProcessingFilters[p.inputChannelCount];
-    for (int i = 0; i < p.inputChannelCount; ++i) {
-        m_filters[i].airNoiseLowPass.setCutoffFrequency(
+    m_filters = std::vector<ProcessingFilters>(static_cast<size_t>(p.inputChannelCount));
+    for (ProcessingFilters &filters : m_filters) {
+        filters.airNoiseLowPass.setCutoffFrequency(
             m_audioParameters.airNoiseFrequencyCutoff, m_audioSampleRate);
 
-        m_filters[i].derivative.m_dt = 1 / m_audioSampleRate;
+        filters.derivative.m_dt = 1 / m_audioSampleRate;
 
-        m_filters[i].inputDcFilter.setCutoffFrequency(10.0);
-        m_filters[i].inputDcFilter.m_dt = 1 / m_audioSampleRate;
+        filters.inputDcFilter.setCutoffFrequency(10.0);
+        filters.inputDcFilter.m_dt = 1 / m_audioSampleRate;
 
-        m_filters[i].jitterFilter.initialize(
+        filters.jitterFilter.initialize(
             10,
             m_audioParameters.inputSampleNoiseFrequencyCutoff,
             m_audioSampleRate);
 
-        m_filters[i].antialiasing.setCutoffFrequency(m_audioParameters.inputLowPassCutoff, m_audioSampleRate);
+        filters.antialiasing.setCutoffFrequency(m_audioParameters.inputLowPassCutoff, m_audioSampleRate);
     }
     m_inputLowPassTarget = m_audioParameters.inputLowPassCutoff;
     m_inputLowPassApplied = m_audioParameters.inputLowPassCutoff;
@@ -95,11 +104,8 @@ void Synthesizer::initialize(const Parameters &p) {
     m_levelingFilter.p_target = m_audioParameters.levelerTarget;
     m_levelingFilter.p_maxLevel = m_audioParameters.levelerMaxGain;
     m_levelingFilter.p_minLevel = m_audioParameters.levelerMinGain;
+    m_levelerGain = m_levelingFilter.getAttenuation();
     m_antialiasing.setCutoffFrequency(m_audioSampleRate * 0.45f, m_audioSampleRate);
-
-    for (int i = 0; i < m_audioBufferSize; ++i) {
-        m_audioBuffer.write(0);
-    }
 }
 
 void Synthesizer::initializeImpulseResponse(
@@ -110,21 +116,22 @@ void Synthesizer::initializeImpulseResponse(
 {
     unsigned int clippedLength = 0;
     for (unsigned int i = 0; i < samples; ++i) {
-        if (std::abs(impulseResponse[i]) > 100) {
+        if (std::abs(impulseResponse[i]) > kImpulseResponseFloor) {
             clippedLength = i + 1;
         }
     }
 
-    const unsigned int sampleCount = std::min(10000U, clippedLength);
-    m_filters[index].convolution.initialize(sampleCount);
+    ConvolutionFilter &convolution = m_filters[static_cast<size_t>(index)].convolution;
+    const unsigned int sampleCount = std::min(kImpulseResponseMaxSamples, clippedLength);
+    convolution.initialize(static_cast<int>(sampleCount));
     for (unsigned int i = 0; i < sampleCount; ++i) {
-        m_filters[index].convolution.getImpulseResponse()[i] =
-            volume * impulseResponse[i] / INT16_MAX;
+        convolution.getImpulseResponse()[i] = volume * impulseResponse[i] / INT16_MAX;
     }
 }
 
 void Synthesizer::initializeTurbo(int index, double whineFrequency) {
-    m_turboSounds[index].initialize(whineFrequency, m_audioSampleRate, static_cast<uint32_t>(index + 1));
+    m_turboSounds[static_cast<size_t>(index)].initialize(
+        whineFrequency, m_audioSampleRate, static_cast<uint32_t>(index + 1));
 }
 
 void Synthesizer::startAudioRenderingThread() {
@@ -147,30 +154,14 @@ void Synthesizer::endAudioRenderingThread() {
 void Synthesizer::destroy() {
     m_audioBuffer.destroy();
 
-    for (int i = 0; i < m_inputChannelCount; ++i) {
-        m_inputChannels[i].data.destroy();
-        delete[] m_inputChannels[i].transferBuffer;
-        m_filters[i].convolution.destroy();
+    for (ProcessingFilters &filters : m_filters) {
+        filters.convolution.destroy();
     }
 
-    delete[] m_inputChannels;
-    delete[] m_filters;
-
-    m_inputChannels = nullptr;
-    m_filters = nullptr;
-
-    m_inputChannelCount = 0;
-
-    for (int i = 0; i < m_controlChannelCount; ++i) {
-        m_controlChannels[i].data.destroy();
-        delete[] m_controlChannels[i].transferBuffer;
-    }
-    delete[] m_controlChannels;
-    delete[] m_turboSounds;
-    m_controlChannels = nullptr;
-    m_turboSounds = nullptr;
-    m_controlChannelCount = 0;
-    m_turboCount = 0;
+    m_inputChannels.clear();
+    m_turboChannels.clear();
+    m_turboSounds.clear();
+    m_filters.clear();
 }
 
 int Synthesizer::readAudioOutput(int samples, int16_t *buffer) {
@@ -178,85 +169,79 @@ int Synthesizer::readAudioOutput(int samples, int16_t *buffer) {
     {
         std::lock_guard<std::mutex> lock(m_lock0);
 
-        newDataLength = m_audioBuffer.size();
+        newDataLength = static_cast<int>(m_audioBuffer.size());
         if (newDataLength >= samples) {
-            m_audioBuffer.readAndRemove(samples, buffer);
+            m_audioBuffer.readAndRemove(static_cast<size_t>(samples), buffer);
         }
         else {
-            m_audioBuffer.readAndRemove(newDataLength, buffer);
+            m_audioBuffer.readAndRemove(static_cast<size_t>(newDataLength), buffer);
             memset(
                 buffer + newDataLength,
                 0,
-                sizeof(int16_t) * ((size_t)samples - newDataLength));
+                sizeof(int16_t) * (static_cast<size_t>(samples) - static_cast<size_t>(newDataLength)));
         }
     }
     // From danieljsinclair/engine-sim 6bf893e: wake the render thread as the ring drains, not only at
     // endInputBlock, so it refills sooner (fewer underruns).
     m_cv0.notify_one();
 
-    const int samplesConsumed = std::min(samples, newDataLength);
-
-    return samplesConsumed;
+    return std::min(samples, newDataLength);
 }
 
 void Synthesizer::waitProcessed() {
-    {
-        std::unique_lock<std::mutex> lk(m_lock0);
-        m_cv0.wait(lk, [this] { return m_processed; });
+    std::unique_lock<std::mutex> lk(m_lock0);
+    m_cv0.wait(lk, [this] { return m_processed; });
+}
+
+template <typename T_Write>
+void Synthesizer::resampleInput(size_t writeIndex, double distance, T_Write &&write) const {
+    double s = inputDistance(static_cast<double>(writeIndex), m_lastInputSampleOffset);
+    for (; s <= distance; s += 1.0) {
+        if (s >= m_inputBufferSize) s -= m_inputBufferSize;
+        write(s / distance);
     }
 }
 
-void Synthesizer::writeInput(const double *data) {
+void Synthesizer::writeInput(const double *exhaust, const TurboControls *turbos) {
     // A new input low-pass cutoff (setAudioParameters) is applied here, on the thread that runs the filter.
     const float lowPass =
         std::min(m_inputLowPassTarget.load(), 0.4f * m_inputSampleRate);
     if (lowPass != m_inputLowPassApplied) {
-        for (int i = 0; i < m_inputChannelCount; ++i) {
-            m_filters[i].antialiasing.setCutoffFrequency(lowPass, m_audioSampleRate);
+        for (ProcessingFilters &filters : m_filters) {
+            filters.antialiasing.setCutoffFrequency(lowPass, m_audioSampleRate);
         }
         m_inputLowPassApplied = lowPass;
     }
 
     // The rings are read by the render thread (renderAudio, under m_lock0) while they are written here.
     std::lock_guard<std::mutex> lock(m_lock0);
-    m_inputWriteOffset += (double)m_audioSampleRate / m_inputSampleRate;
-    if (m_inputWriteOffset >= (double)m_inputBufferSize) {
-        m_inputWriteOffset -= (double)m_inputBufferSize;
+    m_inputWriteOffset += static_cast<double>(m_audioSampleRate) / static_cast<double>(m_inputSampleRate);
+    if (m_inputWriteOffset >= static_cast<double>(m_inputBufferSize)) {
+        m_inputWriteOffset -= static_cast<double>(m_inputBufferSize);
     }
 
-    for (int i = 0; i < m_inputChannelCount; ++i) {
-        RingBuffer<float> &buffer = m_inputChannels[i].data;
-        const double lastInputSample = m_inputChannels[i].lastInputSample;
-        const size_t baseIndex = buffer.writeIndex();
-        const double distance =
-            inputDistance(m_inputWriteOffset, m_lastInputSampleOffset);
-        double s =
-            inputDistance(baseIndex, m_lastInputSampleOffset);
-        for (; s <= distance; s += 1.0) {
-            if (s >= m_inputBufferSize) s -= m_inputBufferSize;
+    const double distance = inputDistance(m_inputWriteOffset, m_lastInputSampleOffset);
+    for (size_t i = 0; i < m_inputChannels.size(); ++i) {
+        Channel<double, float> &channel = m_inputChannels[i];
+        ButterworthLowPassFilter<double> &antialiasing = m_filters[i].antialiasing;
+        const double last = channel.lastInput, next = exhaust[i];
+        resampleInput(channel.data.writeIndex(), distance, [&](double f) {
+            const double sample = last * (1 - f) + next * f;
+            channel.data.write(static_cast<float>(antialiasing.fast_f(static_cast<float>(sample))));
+        });
 
-            const double f = s / distance;
-            const double sample = lastInputSample * (1 - f) + data[i] * f;
-
-            buffer.write(m_filters[i].antialiasing.fast_f(static_cast<float>(sample)));
-        }
-
-        m_inputChannels[i].lastInputSample = data[i];
+        channel.lastInput = next;
     }
 
-    // Turbo controls: the same resampling, unfiltered (they follow data[] after the inputs).
-    for (int i = 0; i < m_controlChannelCount; ++i) {
-        RingBuffer<float> &buffer = m_controlChannels[i].data;
-        const double value = data[m_inputChannelCount + i];
-        const double lastInputSample = m_controlChannels[i].lastInputSample;
-        const double distance = inputDistance(m_inputWriteOffset, m_lastInputSampleOffset);
-        double s = inputDistance(buffer.writeIndex(), m_lastInputSampleOffset);
-        for (; s <= distance; s += 1.0) {
-            if (s >= m_inputBufferSize) s -= m_inputBufferSize;
-            const double f = s / distance;
-            buffer.write(static_cast<float>(lastInputSample * (1 - f) + value * f));
-        }
-        m_controlChannels[i].lastInputSample = value;
+    // Turbo controls: the same resampling, unfiltered.
+    for (size_t i = 0; i < m_turboChannels.size(); ++i) {
+        Channel<TurboControls, TurboControls> &channel = m_turboChannels[i];
+        const TurboControls last = channel.lastInput, next = turbos[i];
+        resampleInput(channel.data.writeIndex(), distance, [&](double f) {
+            channel.data.write(TurboControls::lerp(last, next, static_cast<float>(f)));
+        });
+
+        channel.lastInput = next;
     }
 
     m_lastInputSampleOffset = m_inputWriteOffset;
@@ -266,17 +251,18 @@ void Synthesizer::endInputBlock() {
     // The same lock as renderAudio's: both touch the input rings, m_inputSamplesRead and m_processed.
     std::unique_lock<std::mutex> lk(m_lock0);
 
-    for (int i = 0; i < m_inputChannelCount; ++i) {
-        m_inputChannels[i].data.removeBeginning(m_inputSamplesRead);
+    const size_t read = static_cast<size_t>(m_inputSamplesRead);
+    for (Channel<double, float> &channel : m_inputChannels) {
+        channel.data.removeBeginning(read);
     }
-    for (int i = 0; i < m_controlChannelCount; ++i) {
-        m_controlChannels[i].data.removeBeginning(m_inputSamplesRead);
+    for (Channel<TurboControls, TurboControls> &channel : m_turboChannels) {
+        channel.data.removeBeginning(read);
     }
 
-    if (m_inputChannelCount != 0) {
-        m_latency = m_inputChannels[0].data.size();
+    if (!m_inputChannels.empty()) {
+        m_latency = static_cast<int>(m_inputChannels[0].data.size());
     }
-    
+
     m_inputSamplesRead = 0;
     m_processed = false;
 
@@ -290,53 +276,53 @@ void Synthesizer::audioRenderingThread() {
     }
 }
 
-#undef max
 void Synthesizer::renderAudio() {
     std::unique_lock<std::mutex> lk0(m_lock0);
 
     m_cv0.wait(lk0, [this] {
         // Without an input channel (an engine with no exhaust system) there is nothing to render, ever.
         const bool inputAvailable =
-            m_inputChannelCount > 0
+            !m_inputChannels.empty()
             && m_inputChannels[0].data.size() > 0
-            && m_audioBuffer.size() < 2000;
+            && static_cast<int>(m_audioBuffer.size()) < kRenderAhead;
         return !m_run || (inputAvailable && !m_processed);
     });
 
-    const int n = (m_inputChannelCount > 0)
-        ? std::min(
-            std::max(0, 2000 - (int)m_audioBuffer.size()),
-            (int)m_inputChannels[0].data.size())
-        : 0;
+    const int n = m_inputChannels.empty()
+        ? 0
+        : std::min(
+            std::max(0, kRenderAhead - static_cast<int>(m_audioBuffer.size())),
+            static_cast<int>(m_inputChannels[0].data.size()));
+    const size_t count = static_cast<size_t>(n);
 
-    for (int i = 0; i < m_inputChannelCount; ++i) {
-        m_inputChannels[i].data.read(n, m_inputChannels[i].transferBuffer);
+    for (Channel<double, float> &channel : m_inputChannels) {
+        channel.data.read(count, channel.transferBuffer.data());
     }
-    for (int i = 0; i < m_controlChannelCount; ++i) {
-        m_controlChannels[i].data.read(n, m_controlChannels[i].transferBuffer);
+    for (Channel<TurboControls, TurboControls> &channel : m_turboChannels) {
+        channel.data.read(count, channel.transferBuffer.data());
     }
-    
+
     m_inputSamplesRead = n;
     m_processed = true;
     m_renderParameters = m_audioParameters;  // setAudioParameters may change them once the lock is let go
 
     lk0.unlock();
 
-    for (int i = 0; i < m_inputChannelCount; ++i) {
-        m_filters[i].airNoiseLowPass.setCutoffFrequency(
-            static_cast<float>(m_renderParameters.airNoiseFrequencyCutoff), m_audioSampleRate);
-        m_filters[i].jitterFilter.setJitterScale(m_renderParameters.inputSampleNoise);
+    for (ProcessingFilters &filters : m_filters) {
+        filters.airNoiseLowPass.setCutoffFrequency(m_renderParameters.airNoiseFrequencyCutoff, m_audioSampleRate);
+        filters.jitterFilter.setJitterScale(m_renderParameters.inputSampleNoise);
     }
 
     // Rendered outside the lock, handed over under it: readAudioOutput takes from the same ring.
-    m_rendered.resize(static_cast<size_t>(n));
+    m_rendered.resize(count);
     for (int i = 0; i < n; ++i) {
-        m_rendered[static_cast<size_t>(i)] = renderAudio(i);
+        m_rendered[static_cast<size_t>(i)] = renderSample(i);
     }
+    m_levelerGain = m_levelingFilter.getAttenuation();
     {
         std::lock_guard<std::mutex> lock(m_lock0);
-        for (int i = 0; i < n; ++i) {
-            m_audioBuffer.write(m_rendered[static_cast<size_t>(i)]);
+        for (int16_t sample : m_rendered) {
+            m_audioBuffer.write(sample);
         }
     }
 
@@ -345,53 +331,45 @@ void Synthesizer::renderAudio() {
 
 int Synthesizer::pendingInputSamples() {
     std::lock_guard<std::mutex> lock(m_lock0);
-    return (m_inputChannelCount > 0) ? static_cast<int>(m_inputChannels[0].data.size()) : 0;
+    return m_inputChannels.empty() ? 0 : static_cast<int>(m_inputChannels[0].data.size());
 }
 
 double Synthesizer::getLatency() const {
-    return (double)m_latency / m_audioSampleRate;
-}
-
-int Synthesizer::inputDelta(int s1, int s0) const {
-    return (s1 < s0)
-        ? m_inputBufferSize - s0 + s1
-        : s1 - s0;
+    return static_cast<double>(m_latency) / static_cast<double>(m_audioSampleRate);
 }
 
 double Synthesizer::inputDistance(double s1, double s0) const {
     return (s1 < s0)
-        ? (double)m_inputBufferSize - s0 + s1
+        ? static_cast<double>(m_inputBufferSize) - s0 + s1
         : s1 - s0;
 }
 
 void Synthesizer::setInputSampleRate(double sampleRate) {
-    if (sampleRate != m_inputSampleRate) {
+    const float rate = static_cast<float>(sampleRate);
+    if (rate != m_inputSampleRate) {
         std::lock_guard<std::mutex> lock(m_lock0);
-        m_inputSampleRate = sampleRate;
+        m_inputSampleRate = rate;
     }
 }
 
-int16_t Synthesizer::renderAudio(int inputSample) {
+int16_t Synthesizer::renderSample(int inputOffset) {
+    const size_t offset = static_cast<size_t>(inputOffset);
     const float airNoise = m_renderParameters.airNoise;
     const float dF_F_mix = m_renderParameters.dF_F_mix;
     const float convAmount = m_renderParameters.convolution;
 
     float signal = 0;
-    for (int i = 0; i < m_inputChannelCount; ++i) {
+    for (size_t i = 0; i < m_inputChannels.size(); ++i) {
+        ProcessingFilters &filters = m_filters[i];
 
-        const float jitteredSample =
-            m_filters[i].jitterFilter.fast_f(m_inputChannels[i].transferBuffer[inputSample]);
-
-        const float f_in = jitteredSample;
-        const float f_dc = m_filters[i].inputDcFilter.fast_f(f_in);
+        const float f_in = filters.jitterFilter.fast_f(m_inputChannels[i].transferBuffer[offset]);
+        const float f_dc = filters.inputDcFilter.fast_f(f_in);
         const float f = f_in - f_dc;
-        const float f_p = m_filters[i].derivative.f(f_in);
+        const float f_p = filters.derivative.f(f_in);
 
         const float noise = static_cast<float>(m_noise.bipolar());
-        const float r =
-            m_filters[i].airNoiseLowPass.fast_f(noise);
-        const float r_mixed =
-            airNoise * r + (1 - airNoise);
+        const float r = filters.airNoiseLowPass.fast_f(noise);
+        const float r_mixed = airNoise * r + (1 - airNoise);
 
         float v_in =
             f_p * dF_F_mix
@@ -402,12 +380,10 @@ int16_t Synthesizer::renderAudio(int inputSample) {
 
         // The dry part is delayed by the convolution's latency (kBlock samples on the FFT path), otherwise a
         // partial mix is comb-filtered
-        const float wet = m_filters[i].convolution.f(v_in);
-        const float v =
+        const float wet = filters.convolution.f(v_in);
+        signal +=
             convAmount * wet
-            + (1 - convAmount) * m_filters[i].convolution.getAlignedInput();
-
-        signal += v;
+            + (1 - convAmount) * filters.convolution.getAlignedInput();
     }
 
     signal = m_antialiasing.fast_f(signal);
@@ -415,37 +391,19 @@ int16_t Synthesizer::renderAudio(int inputSample) {
     m_levelingFilter.p_target = m_renderParameters.levelerTarget;
     float v_leveled = m_levelingFilter.f(signal) * m_renderParameters.volume;
 
-    // Turbos join after the leveler, so the engine's gain doesn't pump on a whine or a blow-off; with a turbo the
-    // engine leaves some headroom for it. Without one the output is unchanged.
-    if (m_turboCount > 0) {
-        constexpr float EngineShare = 0.75f;
-        constexpr float TurboShare = 0.35f;
+    // Turbos join after the leveler, so the engine's gain doesn't pump on a whine or a blow-off. Without one the
+    // output is unchanged.
+    if (!m_turboSounds.empty()) {
         float turbo = 0;
-        float controls[Turbocharger::ControlCount];
-        for (int t = 0; t < m_turboCount; ++t) {
-            for (int k = 0; k < Turbocharger::ControlCount; ++k) {
-                controls[k] = m_controlChannels[t * Turbocharger::ControlCount + k].transferBuffer[inputSample];
-            }
-            turbo += m_turboSounds[t].render(controls);
+        for (size_t t = 0; t < m_turboSounds.size(); ++t) {
+            turbo += m_turboSounds[t].render(m_turboChannels[t].transferBuffer[offset]);
         }
-        v_leveled = EngineShare * v_leveled
-            + TurboShare * turbo * m_renderParameters.levelerTarget * m_renderParameters.volume;
+        v_leveled = kEngineShareWithTurbo * v_leveled
+            + kTurboShare * turbo * m_renderParameters.levelerTarget * m_renderParameters.volume;
     }
 
-    int r_int = std::lround(v_leveled);
-    if (r_int > INT16_MAX) {
-        r_int = INT16_MAX;
-    }
-    else if (r_int < INT16_MIN) {
-        r_int = INT16_MIN;
-    }
-
-    return static_cast<int16_t>(r_int);
-}
-
-double Synthesizer::getLevelerGain() {
-    std::lock_guard<std::mutex> lock(m_lock0);
-    return m_levelingFilter.getAttenuation();
+    const long rounded = std::lround(v_leveled);
+    return static_cast<int16_t>(std::clamp(rounded, static_cast<long>(INT16_MIN), static_cast<long>(INT16_MAX)));
 }
 
 Synthesizer::AudioParameters Synthesizer::getAudioParameters() {

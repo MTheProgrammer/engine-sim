@@ -19,6 +19,10 @@ public:
         destroy();
     }
 
+    // It owns its buffer.
+    RingBuffer(const RingBuffer &) = delete;
+    RingBuffer &operator=(const RingBuffer &) = delete;
+
     void initialize(size_t capacity) {
         m_buffer = new T_Data[capacity];
         m_capacity = capacity;

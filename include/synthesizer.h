@@ -18,6 +18,10 @@
 #include <atomic>
 #include <condition_variable>
 
+// Turns the simulation's exhaust signal (one input channel per exhaust system, at the simulation's rate) and its
+// turbochargers' controls into audio. The simulation thread writes input (writeInput, endInputBlock); a render
+// thread (startAudioRenderingThread, or a host calling renderAudio itself) resamples, filters and convolves it;
+// the audio device's thread takes the result (readAudioOutput).
 class Synthesizer {
     public:
         struct AudioParameters {
@@ -38,27 +42,12 @@ class Synthesizer {
 
         struct Parameters {
             int inputChannelCount = 1;
-            int turboCount = 0;  // each adds Turbocharger::ControlCount control values to writeInput()'s data
+            int turboCount = 0;  // writeInput() takes this many TurboControls
             int inputBufferSize = 1024;
             int audioBufferSize = 44100;
             float inputSampleRate = 10000;
             float audioSampleRate = 44100;
             AudioParameters initialAudioParameters;
-        };
-
-        struct InputChannel {
-            RingBuffer<float> data;
-            float *transferBuffer = nullptr;
-            double lastInputSample = 0.0f;
-        };
-
-        struct ProcessingFilters {
-            ConvolutionFilter convolution;
-            DerivativeFilter derivative;
-            JitterFilter jitterFilter;
-            ButterworthLowPassFilter<float> airNoiseLowPass;
-            LowPassFilter inputDcFilter;
-            ButterworthLowPassFilter<double> antialiasing;
         };
 
     public:
@@ -80,41 +69,63 @@ class Synthesizer {
 
         int readAudioOutput(int samples, int16_t *buffer);
 
-        void writeInput(const double *data);
+        // One simulation step: a sample per input channel, and the controls of each turbocharger (turboCount of
+        // them; may be null when there are none).
+        void writeInput(const double *exhaust, const TurboControls *turbos = nullptr);
         void endInputBlock();
 
         void waitProcessed();
 
-        void audioRenderingThread();
+        // Renders one block (at most what keeps 2000 samples ahead of the reader). Blocks until there is input
+        // that endInputBlock has released; the audio thread's loop, or a host's own.
         void renderAudio();
 
         double getLatency() const;
         // Input samples written but not yet rendered (for a host that renders on its own thread).
         int pendingInputSamples();
 
-        int inputDelta(int s1, int s0) const;
-        double inputDistance(double s1, double s0) const;
-
         void setInputSampleRate(double sampleRate);
         double getInputSampleRate() const { return m_inputSampleRate; }
 
-        int16_t renderAudio(int inputOffset);
-
-        double getLevelerGain();
+        double getLevelerGain() const { return m_levelerGain; }
         AudioParameters getAudioParameters();
         void setAudioParameters(const AudioParameters &params);
 
-    //protected:
+    private:
+        // Input at the audio rate: written by writeInput, read (transferBuffer) and rendered by the render thread.
+        template <typename T_Input, typename T_Sample>
+        struct Channel {
+            RingBuffer<T_Sample> data;
+            std::vector<T_Sample> transferBuffer;
+            T_Input lastInput = T_Input();
+        };
+
+        struct ProcessingFilters {
+            ConvolutionFilter convolution;
+            DerivativeFilter derivative;
+            JitterFilter jitterFilter;
+            ButterworthLowPassFilter<float> airNoiseLowPass;
+            LowPassFilter inputDcFilter;
+            ButterworthLowPassFilter<double> antialiasing;
+        };
+
+        void audioRenderingThread();
+        int16_t renderSample(int inputOffset);
+        double inputDistance(double s1, double s0) const;
+
+        // Calls write(f) for each audio-rate sample between the previous input sample (f = 0) and this one (f = 1).
+        template <typename T_Write>
+        void resampleInput(size_t writeIndex, double distance, T_Write &&write) const;
+
         ButterworthLowPassFilter<float> m_antialiasing;
-        LevelingFilter m_levelingFilter;
-        InputChannel *m_inputChannels;
-        InputChannel *m_controlChannels = nullptr;  // turbo controls, resampled like the inputs but not filtered
-        int m_controlChannelCount = 0;
-        TurboSound *m_turboSounds = nullptr;
-        int m_turboCount = 0;
+        LevelingFilter m_levelingFilter;                        // the render thread's
+        std::atomic<float> m_levelerGain{1.0f};                 // its gain after the last block, for getLevelerGain
+        std::vector<Channel<double, float>> m_inputChannels;
+        std::vector<Channel<TurboControls, TurboControls>> m_turboChannels;  // resampled like the inputs, unfiltered
+        std::vector<TurboSound> m_turboSounds;
+        std::vector<ProcessingFilters> m_filters;
         AudioParameters m_audioParameters;   // under m_lock0 (setAudioParameters)
         AudioParameters m_renderParameters;  // the render thread's copy, taken under m_lock0
-        int m_inputChannelCount;
         int m_inputBufferSize;
         int m_inputSamplesRead;
         std::atomic<int> m_latency{0};
@@ -137,7 +148,6 @@ class Synthesizer {
         std::mutex m_lock0;  // the input rings, m_inputSamplesRead, m_processed, the audio ring, the parameters
         std::condition_variable m_cv0;
 
-        ProcessingFilters *m_filters;
         Random m_noise;  // the render thread's
 };
 
