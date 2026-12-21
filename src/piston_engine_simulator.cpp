@@ -339,7 +339,8 @@ void PistonEngineSimulator::simulateStep_() {
         }
     }
 
-    const double throttleOpening = 1.0 - m_engine->getThrottle();
+    // A diesel has no throttle: its turbo always sees an open intake (no blow-off; boost follows the exhaust).
+    const double throttleOpening = compressionIgnition ? 1.0 : 1.0 - m_engine->getThrottle();
     for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
         m_engine->getTurbocharger(i)->process(timestep, throttleOpening);
     }

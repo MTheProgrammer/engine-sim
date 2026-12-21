@@ -3,10 +3,13 @@
 
 #include "units.h"
 
-// A turbocharger as a sound source. Its shaft spools from the exhaust gas leaving the exhaust systems it is attached
-// to (molar flow and collector temperature), its boost is capped by a wastegate, and closing the throttle under boost
-// vents the charge through a blow-off valve, or surges the compressor (flutter) without one. It does not change the
-// engine's breathing: the intake still draws from the atmosphere and the exhaust still vents to it.
+// A turbocharger. Its shaft spools from the exhaust gas leaving the exhaust systems it is attached to (molar flow and
+// collector temperature), its boost is capped by a wastegate, and closing the throttle under boost vents the charge
+// through a blow-off valve, or surges the compressor (flutter) without one.
+//
+// By itself it is a sound source only: the engine breathes at atmospheric pressure. An intake that names it as its
+// `turbo` draws its air at the boost pressure instead (heated by the compression, cooled again by an intercooler),
+// and the exhaust systems driving it then vent against the turbine's back pressure.
 //
 // Each simulation step it publishes ControlCount control values, which the synthesizer turns into audio (TurboSound).
 class Turbocharger {
@@ -35,6 +38,13 @@ class Turbocharger {
 
             // Pitch of the audible compressor whine at full shaft speed.
             double whineFrequency = 7000.0;
+
+            // Charge air (only when an intake draws from it): the compressor's isentropic efficiency, the
+            // intercooler's effectiveness (0: none, 1: back to ambient), and the turbine's back pressure in the
+            // exhaust per unit of boost.
+            double compressorEfficiency = 0.7;
+            double intercoolerEffectiveness = 0.0;
+            double backPressureRatio = 0.8;
 
             double volume = 1.0;
             double whineVolume = 1.0;
@@ -79,12 +89,23 @@ class Turbocharger {
         double getExhaustFlow() const { return m_flow; }  // mol/s, smoothed
         double getExhaustTemperature() const { return m_temperature; }
 
+        // Boosting: an intake draws from this turbo (otherwise it is heard only).
+        void setBoostsIntake(bool boosts) { m_boostsIntake = boosts; }
+        bool boostsIntake() const { return m_boostsIntake; }
+
+        // Absolute pressure and temperature of the air the intake draws (after the intercooler), and the pressure
+        // the exhaust vents against. Atmospheric when the turbo does not boost the intake.
+        double getChargePressure() const;
+        double getChargeTemperature() const;
+        double getExhaustBackPressure() const;
+
         int getIndex() const { return m_index; }
         void setIndex(int index) { m_index = index; }
 
     protected:
         Parameters m_params;
         int m_index;
+        bool m_boostsIntake;
 
         double m_stepAmount;        // this step's exhaust, mol
         double m_stepEnergy;        // this step's exhaust amount x temperature, mol K

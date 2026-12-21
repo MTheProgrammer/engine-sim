@@ -2,8 +2,8 @@
 //
 // Compression ignition: the intake carries air only and has no throttle (premix_fuel: false, the plate always open),
 // and a diesel_injection_pump meters the fuel into each cylinder, where it lights by itself after its ignition delay.
-// The pedal sets the fuel; the pump's governors hold idle and stop the engine at its governed speed. The turbo is a
-// sound model (the engine breathes at atmospheric pressure), so the fuel is held to what the unboosted air can burn.
+// The pedal sets the fuel; the pump's governors hold idle and stop the engine at its governed speed. The intake draws
+// from the turbo (turbo: turbo), so the engine breathes boosted, intercooled air.
 
 import "engine_sim.mr"
 
@@ -34,16 +34,19 @@ private node i4_tdi_injection_pump {
         .add_sample(4000 * units.rpm, 18 * units.deg)
         .add_sample(5000 * units.rpm, 20 * units.deg)
 
-    // Fuel per injection at full pedal (the torque curve, held under the smoke limit).
+    // Fuel per injection at full pedal (the torque curve).
     function full_load_fuel(500 * units.rpm)
     full_load_fuel
-        .add_sample(0 * units.rpm, 24 * units.mg)
-        .add_sample(1000 * units.rpm, 26 * units.mg)
-        .add_sample(1500 * units.rpm, 29 * units.mg)
-        .add_sample(2000 * units.rpm, 30 * units.mg)
-        .add_sample(3000 * units.rpm, 29 * units.mg)
-        .add_sample(4000 * units.rpm, 26 * units.mg)
-        .add_sample(5000 * units.rpm, 22 * units.mg)
+        .add_sample(0 * units.rpm, 30 * units.mg)
+        .add_sample(1000 * units.rpm, 31 * units.mg)
+        .add_sample(1500 * units.rpm, 38 * units.mg)
+        .add_sample(1900 * units.rpm, 42.5 * units.mg)
+        .add_sample(2500 * units.rpm, 41.5 * units.mg)
+        .add_sample(3000 * units.rpm, 39.5 * units.mg)
+        .add_sample(3500 * units.rpm, 39 * units.mg)
+        .add_sample(4000 * units.rpm, 38 * units.mg)
+        .add_sample(4500 * units.rpm, 35 * units.mg)
+        .add_sample(5000 * units.rpm, 31 * units.mg)
 
     diesel_injection_pump pump(
         timing_curve: timing_curve,
@@ -231,18 +234,6 @@ public node i4_19_turbo_diesel {
         deck_height: stroke / 2 + rod_length + compression_height
     )
 
-    // Air only, no throttle.
-    intake intake(
-        plenum_volume: 1.5 * units.L,
-        plenum_cross_section_area: 25.0 * units.cm2,
-        intake_flow_rate: k_carb(600.0),
-        runner_flow_rate: k_carb(200.0),
-        runner_length: 10.0 * units.inch,
-        idle_flow_rate: k_carb(0.0),
-        idle_throttle_plate_position: 0.0,
-        premix_fuel: false
-    )
-
     exhaust_system_parameters es_params(
         outlet_flow_rate: k_carb(700.0),
         primary_tube_length: 12.0 * units.inch,
@@ -258,8 +249,23 @@ public node i4_19_turbo_diesel {
             max_boost: 100.0 * units.kPa,
             max_pressure_ratio: 2.2,
             blow_off_valve: false,
+            intercooler_effectiveness: 0.6,
+            back_pressure_ratio: 1.0,
             whine_frequency: 7800.0
         )
+    )
+
+    // Air only, no throttle; boosted by the turbo.
+    intake intake(
+        plenum_volume: 1.5 * units.L,
+        plenum_cross_section_area: 25.0 * units.cm2,
+        intake_flow_rate: k_carb(600.0),
+        runner_flow_rate: k_carb(200.0),
+        runner_length: 10.0 * units.inch,
+        idle_flow_rate: k_carb(0.0),
+        idle_throttle_plate_position: 0.0,
+        premix_fuel: false,
+        turbo: turbo        // boosted: the intake draws the intercooled charge
     )
 
     exhaust_system exhaust0(

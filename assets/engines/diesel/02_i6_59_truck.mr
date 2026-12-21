@@ -2,8 +2,8 @@
 //
 // Compression ignition: the intake carries air only and has no throttle (premix_fuel: false, the plate always open),
 // and a diesel_injection_pump meters the fuel into each cylinder, where it lights by itself after its ignition delay.
-// The pedal sets the fuel; the pump's governors hold idle and stop the engine at its governed speed. The turbo is a
-// sound model (the engine breathes at atmospheric pressure), so the fuel is held to what the unboosted air can burn.
+// The pedal sets the fuel; the pump's governors hold idle and stop the engine at its governed speed. The intake draws
+// from the turbo (turbo: turbo), so the engine breathes boosted, intercooled air.
 
 import "engine_sim.mr"
 
@@ -34,7 +34,7 @@ private node i6_truck_injection_pump {
         .add_sample(2000 * units.rpm, 16 * units.deg)
         .add_sample(3000 * units.rpm, 18 * units.deg)
 
-    // Fuel per injection at full pedal (the torque curve, held under the smoke limit).
+    // Fuel per injection at full pedal (the torque curve).
     function full_load_fuel(500 * units.rpm)
     full_load_fuel
         .add_sample(0 * units.rpm, 52 * units.mg)
@@ -241,18 +241,6 @@ public node i6_59_truck_diesel {
         deck_height: stroke / 2 + rod_length + compression_height
     )
 
-    // Air only, no throttle.
-    intake intake(
-        plenum_volume: 3.0 * units.L,
-        plenum_cross_section_area: 40.0 * units.cm2,
-        intake_flow_rate: k_carb(1200.0),
-        runner_flow_rate: k_carb(300.0),
-        runner_length: 12.0 * units.inch,
-        idle_flow_rate: k_carb(0.0),
-        idle_throttle_plate_position: 0.0,
-        premix_fuel: false
-    )
-
     exhaust_system_parameters es_params(
         outlet_flow_rate: k_carb(1200.0),
         primary_tube_length: 20.0 * units.inch,
@@ -268,8 +256,23 @@ public node i6_59_truck_diesel {
             max_boost: 140.0 * units.kPa,
             max_pressure_ratio: 2.6,
             blow_off_valve: false,
+            intercooler_effectiveness: 0.5,
+            back_pressure_ratio: 1.0,
             whine_frequency: 5200.0
         )
+    )
+
+    // Air only, no throttle; boosted by the turbo.
+    intake intake(
+        plenum_volume: 3.0 * units.L,
+        plenum_cross_section_area: 40.0 * units.cm2,
+        intake_flow_rate: k_carb(1200.0),
+        runner_flow_rate: k_carb(300.0),
+        runner_length: 12.0 * units.inch,
+        idle_flow_rate: k_carb(0.0),
+        idle_throttle_plate_position: 0.0,
+        premix_fuel: false,
+        turbo: turbo        // boosted: the intake draws the intercooled charge
     )
 
     exhaust_system exhaust0(

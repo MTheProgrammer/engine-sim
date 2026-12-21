@@ -552,6 +552,7 @@ private node _intake => __engine_sim__intake {
     input runner_length [float];
     input velocity_decay [float];
     input premix_fuel [bool];
+    input turbo [turbocharger_channel];
     alias output __out [intake_channel];
 }
 
@@ -568,6 +569,9 @@ public node intake {
     input runner_length: parameters.runner_length;
     input velocity_decay: parameters.velocity_decay;
     input premix_fuel: parameters.premix_fuel;
+    // A turbocharger (one that an exhaust system drives) to draw the air from at its boost pressure. Default: none,
+    // the intake breathes the atmosphere.
+    input turbo: no_turbocharger();
     alias output __out [_intake]:
         _intake(
             plenum_volume: plenum_volume,
@@ -580,7 +584,8 @@ public node intake {
             throttle_gamma: throttle_gamma,
             runner_length: runner_length,
             velocity_decay: velocity_decay,
-            premix_fuel: premix_fuel
+            premix_fuel: premix_fuel,
+            turbo: turbo
         );
 }
 
@@ -601,6 +606,10 @@ public node turbocharger_parameters {
     input max_boost: 80.0 * units.kPa;          // wastegate set point (gauge)
     input blow_off_valve: true;                 // false: the compressor surges (flutter) on a lift instead
     input whine_frequency: 7000.0;              // Hz, the audible whine at full shaft speed
+    // Charge air, when an intake names this turbo as its `turbo` (otherwise the turbo is only heard):
+    input compressor_efficiency: 0.7;
+    input intercooler_effectiveness: 0.0;       // 0: no intercooler, 1: the charge back to ambient temperature
+    input back_pressure_ratio: 0.8;             // exhaust back pressure per unit of boost
     input volume: 1.0;
     input whine_volume: 1.0;
     input whoosh_volume: 1.0;
@@ -618,6 +627,9 @@ private node _turbocharger => __engine_sim__turbocharger {
     input max_boost [float];
     input blow_off_valve [bool];
     input whine_frequency [float];
+    input compressor_efficiency [float];
+    input intercooler_effectiveness [float];
+    input back_pressure_ratio [float];
     input volume [float];
     input whine_volume [float];
     input whoosh_volume [float];
@@ -636,6 +648,9 @@ public node turbocharger {
     input max_boost: parameters.max_boost;
     input blow_off_valve: parameters.blow_off_valve;
     input whine_frequency: parameters.whine_frequency;
+    input compressor_efficiency: parameters.compressor_efficiency;
+    input intercooler_effectiveness: parameters.intercooler_effectiveness;
+    input back_pressure_ratio: parameters.back_pressure_ratio;
     input volume: parameters.volume;
     input whine_volume: parameters.whine_volume;
     input whoosh_volume: parameters.whoosh_volume;
@@ -652,6 +667,9 @@ public node turbocharger {
             max_boost: max_boost,
             blow_off_valve: blow_off_valve,
             whine_frequency: whine_frequency,
+            compressor_efficiency: compressor_efficiency,
+            intercooler_effectiveness: intercooler_effectiveness,
+            back_pressure_ratio: back_pressure_ratio,
             volume: volume,
             whine_volume: whine_volume,
             whoosh_volume: whoosh_volume,
@@ -674,6 +692,9 @@ public node no_turbocharger {
             max_boost: parameters.max_boost,
             blow_off_valve: parameters.blow_off_valve,
             whine_frequency: parameters.whine_frequency,
+            compressor_efficiency: parameters.compressor_efficiency,
+            intercooler_effectiveness: parameters.intercooler_effectiveness,
+            back_pressure_ratio: parameters.back_pressure_ratio,
             volume: parameters.volume,
             whine_volume: parameters.whine_volume,
             whoosh_volume: parameters.whoosh_volume,

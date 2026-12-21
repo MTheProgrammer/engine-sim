@@ -5,6 +5,8 @@
 
 #include "gas_system.h"
 
+class Turbocharger;
+
 class Intake : public Part {
     public:
         struct Parameters {
@@ -56,6 +58,10 @@ class Intake : public Part {
         inline double getVelocityDecay() const { return m_velocityDecay; }
         inline bool premixesFuel() const { return m_premixFuel; }
 
+        // A turbocharger whose compressor feeds this intake (nullptr: atmospheric).
+        void setTurbocharger(Turbocharger *turbo) { m_turbocharger = turbo; }
+        Turbocharger *getTurbocharger() const { return m_turbocharger; }
+
         GasSystem m_system;
         double m_throttle;
 
@@ -65,6 +71,8 @@ class Intake : public Part {
 
     protected:
         void processAirOnly(double dt);
+        double sourcePressure() const;
+        double sourceTemperature() const;
 
         double m_crossSectionArea;
         double m_inputFlowK;
@@ -75,6 +83,7 @@ class Intake : public Part {
         double m_runnerLength;
         double m_velocityDecay;
         bool m_premixFuel;
+        Turbocharger *m_turbocharger;
 
         GasSystem m_atmosphere;
 };

@@ -19,6 +19,7 @@ namespace {
 
 Turbocharger::Turbocharger() {
     m_index = -1;
+    m_boostsIntake = false;
     m_stepAmount = m_stepEnergy = 0;
     m_flow = 0;
     m_temperature = kAmbientTemperature;
@@ -99,6 +100,33 @@ void Turbocharger::process(double dt, double throttleOpening) {
     }
     m_blowOff *= std::exp(-dt / 0.35);
     m_flutter *= std::exp(-dt / 0.7);
+}
+
+double Turbocharger::getChargePressure() const {
+    const double atmosphere = units::pressure(1.0, units::atm);
+    return m_boostsIntake
+        ? atmosphere + std::max(m_boost, 0.0)
+        : atmosphere;
+}
+
+double Turbocharger::getChargeTemperature() const {
+    if (!m_boostsIntake) return kAmbientTemperature;
+
+    // Compression heats the air by the isentropic rise over the compressor's efficiency; the intercooler takes a
+    // share of that heat back out.
+    const double ratio = getChargePressure() / units::pressure(1.0, units::atm);
+    const double efficiency = std::clamp(m_params.compressorEfficiency, 0.1, 1.0);
+    const double compressed =
+        kAmbientTemperature * (1.0 + (std::pow(ratio, 0.4 / 1.4) - 1.0) / efficiency);
+    const double cooling = std::clamp(m_params.intercoolerEffectiveness, 0.0, 1.0);
+    return compressed - cooling * (compressed - kAmbientTemperature);
+}
+
+double Turbocharger::getExhaustBackPressure() const {
+    const double atmosphere = units::pressure(1.0, units::atm);
+    return m_boostsIntake
+        ? atmosphere + m_params.backPressureRatio * std::max(m_boost, 0.0)
+        : atmosphere;
 }
 
 void Turbocharger::getControls(double *controls) const {

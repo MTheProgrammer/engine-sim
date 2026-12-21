@@ -65,7 +65,10 @@ void ExhaustSystem::process(double dt) {
     airMix.p_inert = 1.0;
     airMix.p_o2 = 0.0;
 
-    m_atmosphere.reset(units::pressure(1.0, units::atm), units::celcius(25.0), airMix);
+    const double outletPressure = (m_turbocharger != nullptr)
+        ? m_turbocharger->getExhaustBackPressure()
+        : units::pressure(1.0, units::atm);
+    m_atmosphere.reset(outletPressure, units::celcius(25.0), airMix);
     GasSystem::FlowParameters flowParams;
     flowParams.crossSectionArea_0 = m_collectorCrossSectionArea;
     flowParams.crossSectionArea_1 = units::area(10, units::m2);
