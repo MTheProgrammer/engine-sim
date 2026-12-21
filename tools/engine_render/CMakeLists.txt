@@ -1,10 +1,13 @@
-# Headless renderer: compiles an engine script, runs the simulator with the dynamometer holding the crank speed (as an
-# embedding host does), plays a throttle/rpm scenario and writes the synthesizer's output to a WAV file. Deterministic:
-# the audio is rendered on the simulation thread, so two runs of the same build give the same samples.
+# The headless build: the simulator, synthesizer and script compiler without the GUI application.
+#   engine_render     compiles an engine script, runs it with the dynamometer holding the crank speed (as an
+#                     embedding host does) through a throttle/rpm scenario, and writes the audio to a WAV file
+#   engine_sim_tests  the unit tests and end-to-end engine runs (test/*.cpp, googletest; ctest runs them)
+# Deterministic: the audio is rendered on the simulation thread, so two runs of the same build and seed give the
+# same samples.
 # Needs bison >= 3.2 and flex (piranha's parser is generated) and the submodules (git submodule update --init).
 # macOS ships bison 2.3: brew install bison, then add -DBISON_EXECUTABLE=$(brew --prefix bison)/bin/bison.
 # From this directory (CXX picks the compiler, e.g. CXX=clang++-18):
-#   cmake --preset release && cmake --build --preset release
+#   cmake --preset release && cmake --build --preset release && ctest --preset release
 #   ../../build/engine_render/release/engine_render engines/atg-video-2/03_2jz.mr out.wav
 cmake_minimum_required(VERSION 3.16)
 project(engine_render CXX)

@@ -5,13 +5,25 @@
 > [LICENSE](LICENSE)). All credit for the simulator goes to him; please support his work and the
 > [Engine Simulator community edition](https://github.com/Engine-Simulator/engine-sim-community-edition).
 >
-> This fork keeps upstream `85f7c3b` and adds, as separate commits: macOS arm64/clang build fixes;
-> an out-of-bounds write fix (`lastValveLift`); four fixes ported from
-> [danieljsinclair/engine-sim](https://github.com/danieljsinclair/engine-sim) (MIT); the synthesizer's input
-> low-pass as an audio parameter; partitioned FFT convolution (Accelerate on Apple platforms, vendored pocketfft
-> elsewhere); exhaust delay filters sized at the simulation frequency; a script compiler usable without changing the
-> working directory. These let it run headless (simulator, synthesizer and script compiler, no GUI) as an embedded
-> engine sound source. The licence stays MIT.
+> This fork starts from upstream `85f7c3b` and no longer tracks it. What it adds:
+>
+> - **Turbochargers**: spool, wastegate, blow-off valve or compressor surge, their sound, and real boost for an
+>   intake that draws from one (`turbocharger` in scripts; `assets/engines/atg-video-2/03_2jz_gte.mr`).
+> - **Diesel engines**: compression ignition, an injection pump with idle and high-idle governors
+>   (`assets/engines/diesel/`).
+> - **Headless use** as an embedded engine sound source: the simulator, synthesizer and script compiler build
+>   without the GUI on macOS and Linux (`tools/engine_render` renders a script to a WAV file), the compiler needs no
+>   working-directory change, and a run repeats exactly for a given seed.
+> - **Faster audio**: partitioned FFT convolution (Accelerate on Apple platforms, vendored pocketfft elsewhere).
+> - **Fixes** to upstream defects (leaks, an out-of-bounds write, data races in the synthesizer, the displacement
+>   of radial engines, among others), four of them ported from
+>   [danieljsinclair/engine-sim](https://github.com/danieljsinclair/engine-sim) (MIT).
+> - **Tests that run**: unit tests and end-to-end runs of real engine scripts (`test/`, googletest), in CI in
+>   release and under AddressSanitizer / UndefinedBehaviorSanitizer:
+>   `cd tools/engine_render && cmake --preset release && cmake --build --preset release && ctest --preset release`
+>
+> The GUI application builds on Windows only, as upstream's does, and does not yet show the turbocharger or
+> diesel state. The licence stays MIT.
 >
 > Third-party code: [pocketfft](https://github.com/mreineck/pocketfft) (BSD-3-Clause, Max-Planck-Society), vendored
 > in `dependencies/pocketfft/` with its licence and one small local patch (see its README).

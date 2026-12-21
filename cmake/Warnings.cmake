@@ -1,6 +1,7 @@
-# Strict warnings for the code this fork adds or rewrites.
-# Upstream's code is left at its own settings: the full set over it would be hundreds of -Wconversion and
-# -Wold-style-cast warnings, and fixing them would make every merge from upstream a conflict.
+# Strict warnings for the tools and for the sources that have been brought up to them.
+# The rest of the core is at the compiler's defaults: the full set over it is hundreds of -Wconversion and
+# -Wold-style-cast warnings. (The fork no longer merges from upstream, so cleaning a file up and adding it to
+# engine_sim_strict_warnings is welcome.)
 #
 #   engine_sim_warnings                 INTERFACE target: link it to a target whose sources are all ours
 #   engine_sim_strict_warnings(<files>)  the same flags on individual sources of a mixed target
