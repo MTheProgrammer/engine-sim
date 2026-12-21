@@ -299,9 +299,18 @@ void PistonEngineSimulator::simulateStep_() {
     im->update(timestep);
 
     const int cylinderCount = m_engine->getCylinderCount();
+    const bool compressionIgnition = im->isCompressionIgnition();
+    const double pedal = 1.0 - m_engine->getThrottle();
     for (int i = 0; i < cylinderCount; ++i) {
         if (im->getIgnitionEvent(i)) {
-            m_engine->getChamber(i)->ignite();
+            if (compressionIgnition) {
+                m_engine->getChamber(i)->startInjection(
+                    im->getInjectionQuantity(pedal),
+                    im->getInjectionRate());
+            }
+            else {
+                m_engine->getChamber(i)->ignite();
+            }
         }
 
         m_engine->getChamber(i)->update(timestep);

@@ -322,6 +322,22 @@ double Engine::getManifoldPressure() const {
 }
 
 double Engine::getIntakeAfr() const {
+    if (isCompressionIgnition()) {
+        // Air only in the intake: the AFR of the last injection in each cylinder (those that had fuel). Above the
+        // governor, the last drops of fuel read as an absurdly lean mixture: cap it where a gauge would.
+        double sum = 0.0;
+        int count = 0;
+        for (int i = 0; i < m_cylinderCount; ++i) {
+            const double afr = m_combustionChambers[i].lastEventAfr();
+            if (afr > 0) {
+                sum += afr;
+                ++count;
+            }
+        }
+
+        return (count > 0) ? std::fmin(sum / count, 999.0) : 0.0;
+    }
+
     double totalOxygen = 0.0;
     double totalFuel = 0.0;
     for (int i = 0; i < m_intakeCount; ++i) {
@@ -369,6 +385,10 @@ void Engine::resetFuelConsumption() {
     for (int i = 0; i < m_intakeCount; ++i) {
         m_intakes[i].m_totalFuelInjected = 0;
     }
+
+    for (int i = 0; i < m_cylinderCount; ++i) {
+        m_combustionChambers[i].resetTotalInjectedMass();
+    }
 }
 
 double Engine::getTotalFuelMassConsumed() const {
@@ -377,7 +397,12 @@ double Engine::getTotalFuelMassConsumed() const {
         n_fuelConsumed += m_intakes[i].m_totalFuelInjected;
     }
 
-    return n_fuelConsumed * m_fuel.getMolecularMass();
+    double injected = 0;
+    for (int i = 0; i < m_cylinderCount; ++i) {
+        injected += m_combustionChambers[i].getTotalInjectedMass();
+    }
+
+    return n_fuelConsumed * m_fuel.getMolecularMass() + injected;
 }
 
 double Engine::getTotalVolumeFuelConsumed() const {

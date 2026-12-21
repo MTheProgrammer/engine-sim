@@ -1,10 +1,12 @@
 // Headless renderer: an engine script through the simulator and synthesizer, to a WAV file.
 //
-//   engine_render <engine.mr> <out.wav> [--scenario pull|idle] [--seed N]
+//   engine_render <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N]
 //
 // <engine.mr> is a script with a `main` node (set_engine / set_vehicle / set_transmission), as a path relative to
 // assets/ or absolute. The dynamometer holds the crank at each moment's rpm (hold mode) while the throttle follows the
-// scenario, which is how an embedding host drives the simulator. Audio is rendered on this thread after every frame,
+// scenario, which is how an embedding host drives the simulator. The free scenario lets the engine run on its own
+// instead (no dynamometer, transmission in neutral): it is cranked by the starter, idles, revs up to wherever its
+// governor or limiter holds it, and drops back to idle. Audio is rendered on this thread after every frame,
 // so the output is deterministic for a given build and seed.
 
 #include "compiler.h"
@@ -26,12 +28,27 @@ namespace {
 struct Key {
     double time;      // s of simulated time
     double throttle;  // 0..1
-    double rpm;       // dyno hold speed
+    double rpm;       // dyno hold speed; Free / Crank: no dynamometer (Crank: starter on)
 };
+
+constexpr double Free = -1, Crank = -2;
 
 // Linear between keys; a throttle step is two keys at the same time.
 std::vector<Key> scenario(const std::string &name) {
     if (name == "idle") return {{0, 0, 850}, {6, 0, 850}};
+    if (name == "diesel") {
+        // A pull through a diesel's (lower) rev range, held by the dynamometer.
+        return {
+            {0.0, 0.0, 750},   {2.0, 0.0, 750},   {2.0, 1.0, 1000}, {8.0, 1.0, 3000}, {8.0, 0.0, 3000},
+            {10.0, 0.0, 1800}, {10.0, 0.5, 1800}, {12.0, 0.5, 1800}, {12.0, 0.0, 1800}, {14.0, 0.0, 750},
+        };
+    }
+    if (name == "free") {
+        return {
+            {0.0, 0.0, Crank}, {1.5, 0.0, Crank}, {1.5, 0.0, Free}, {5.0, 0.0, Free}, {5.0, 1.0, Free},
+            {9.0, 1.0, Free},  {9.0, 0.3, Free},  {11.0, 0.3, Free}, {11.0, 0.0, Free}, {15.0, 0.0, Free},
+        };
+    }
     // pull: idle, tip-in, a wide-open pull through the rev range, a lift-off, a second pull from mid-range,
     // a part-throttle cruise, and a coast down.
     return {
@@ -47,6 +64,7 @@ Key sample(const std::vector<Key> &keys, double t) {
         if (t < keys[i].time) {
             const Key &a = keys[i - 1], &b = keys[i];
             const double f = (t - a.time) / (b.time - a.time);
+            if (a.rpm < 0 || b.rpm < 0) return {t, a.throttle + (b.throttle - a.throttle) * f, a.rpm};
             return {t, a.throttle + (b.throttle - a.throttle) * f, a.rpm + (b.rpm - a.rpm) * f};
         }
     }
@@ -102,7 +120,7 @@ bool writeWav(const std::string &path, const std::vector<int16_t> &s, int rate) 
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: %s <engine.mr> <out.wav> [--scenario pull|idle] [--seed N]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N]\n", argv[0]);
         return 2;
     }
     const std::string script = argv[1], outPath = argv[2];
@@ -180,12 +198,14 @@ int main(int argc, char **argv) {
     const auto wall0 = std::chrono::steady_clock::now();
     std::printf("%s, scenario %s, %.0f s, simulation %.0f Hz\n", script.c_str(), scenarioName.c_str(), duration,
         engine->getSimulationFrequency());
-    std::printf("   t s   throttle   target rpm        rpm   manifold kPa%s\n",
+    std::printf("   t s   throttle   target rpm        rpm   manifold kPa     afr   torque Nm%s\n",
         engine->getTurbochargerCount() > 0 ? "   turbo 0: boost kPa  shaft  exhaust mol/s     K" : "");
     while (t < duration) {
         const Key k = sample(keys, t);
         engine->setSpeedControl(k.throttle);
-        sim->m_dyno.m_rotationSpeed = k.rpm * 2 * M_PI / 60.0;
+        sim->m_dyno.m_enabled = k.rpm >= 0;
+        sim->m_starterMotor.m_enabled = k.rpm == Crank;
+        if (k.rpm >= 0) sim->m_dyno.m_rotationSpeed = k.rpm * 2 * M_PI / 60.0;
 
         sim->startFrame(frame);
         const int steps = sim->getFrameIterationCount();
@@ -206,8 +226,9 @@ int main(int argc, char **argv) {
         }
 
         if (t >= nextReport) {
-            std::printf("%6.1f   %8.2f   %10.0f   %8.0f   %12.1f", t, k.throttle, k.rpm, engine->getRpm(),
-                engine->getManifoldPressure() / 1000.0);
+            std::printf("%6.1f   %8.2f   %10.0f   %8.0f   %12.1f   %5.1f   %9.0f", t, k.throttle, k.rpm < 0 ? 0.0 : k.rpm,
+                engine->getRpm(), engine->getManifoldPressure() / 1000.0, engine->getIntakeAfr(),
+                k.rpm >= 0 ? sim->getFilteredDynoTorque() : 0.0);
             if (engine->getTurbochargerCount() > 0) {
                 const Turbocharger *turbo = engine->getTurbocharger(0);
                 std::printf("              %8.1f   %4.2f       %8.2f  %5.0f", turbo->getBoost() / 1000.0,

@@ -42,6 +42,15 @@ namespace es_script {
             addInput("low_efficiency_attenuation", &m_parameters.lowEfficiencyAttenuation);
             addInput("max_turbulence_effect", &m_parameters.maxTurbulenceEffect);
             addInput("max_dilution_effect", &m_parameters.maxDilutionEffect);
+            addInput("o2_per_fuel", &m_parameters.o2PerFuel);
+            addInput("products_per_reactants", &m_parameters.productsPerReactants);
+            addInput("ignition_delay_a", &m_parameters.ignitionDelayA);
+            addInput("ignition_delay_pressure_exponent", &m_parameters.ignitionDelayPressureExponent);
+            addInput("ignition_delay_activation_temperature", &m_parameters.ignitionDelayActivationTemperature);
+            addInput("premixed_burn_fraction", &m_parameters.premixedBurnFraction);
+            addInput("premixed_burn_time", &m_parameters.premixedBurnTime);
+            addInput("diffusion_burn_rate", &m_parameters.diffusionBurnRate);
+            addInput("latent_heat", &m_parameters.latentHeat);
 
             ObjectReferenceNode<FuelNode>::registerInputs();
         }

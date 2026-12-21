@@ -70,6 +70,7 @@ class Engine : public Part {
 
         virtual double getManifoldPressure() const;
         virtual double getIntakeAfr() const;
+        bool isCompressionIgnition() const { return m_ignitionModule.isCompressionIgnition(); }
         virtual double getExhaustO2() const;
         virtual double getRpm() const;
         virtual double getSpeed() const;

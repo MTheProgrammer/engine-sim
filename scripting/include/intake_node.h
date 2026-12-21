@@ -38,6 +38,7 @@ namespace es_script {
             addInput("throttle_gamma", &m_throttleGammaUnused);
             addInput("runner_length", &m_parameters.RunnerLength);
             addInput("velocity_decay", &m_parameters.VelocityDecay);
+            addInput("premix_fuel", &m_parameters.PremixFuel);
 
             ObjectReferenceNode<IntakeNode>::registerInputs();
         }

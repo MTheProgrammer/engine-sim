@@ -34,6 +34,10 @@ class Intake : public Part {
 
             // Velocity decay factor
             double VelocityDecay = 0.5;
+
+            // Mix fuel into the intake air (carburettor / port injection). False: air only, the fuel being injected
+            // into the cylinders (diesel).
+            bool PremixFuel = true;
         };
 
     public:
@@ -50,6 +54,7 @@ class Intake : public Part {
         inline double getRunnerLength() const { return m_runnerLength; }
         inline double getPlenumCrossSectionArea() const { return m_crossSectionArea; }
         inline double getVelocityDecay() const { return m_velocityDecay; }
+        inline bool premixesFuel() const { return m_premixFuel; }
 
         GasSystem m_system;
         double m_throttle;
@@ -59,6 +64,8 @@ class Intake : public Part {
         double m_totalFuelInjected;
 
     protected:
+        void processAirOnly(double dt);
+
         double m_crossSectionArea;
         double m_inputFlowK;
         double m_idleFlowK;
@@ -67,6 +74,7 @@ class Intake : public Part {
         double m_idleThrottlePlatePosition;
         double m_runnerLength;
         double m_velocityDecay;
+        bool m_premixFuel;
 
         GasSystem m_atmosphere;
 };

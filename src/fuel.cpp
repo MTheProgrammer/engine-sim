@@ -15,6 +15,15 @@ Fuel::Fuel() {
     m_maxTurbulenceEffect = 0.0;
     m_burningEfficiencyRandomness = 0.0;
     m_lowEfficiencyAttenuation = 0.0;
+    m_o2PerFuel = 0.0;
+    m_productsPerReactants = 0.0;
+    m_ignitionDelayA = 0.0;
+    m_ignitionDelayPressureExponent = 0.0;
+    m_ignitionDelayActivationTemperature = 0.0;
+    m_premixedBurnFraction = 0.0;
+    m_premixedBurnTime = 0.0;
+    m_diffusionBurnRate = 0.0;
+    m_latentHeat = 0.0;
 }
 
 Fuel::~Fuel() {
@@ -32,6 +41,24 @@ void Fuel::initialize(const Parameters &params) {
     m_maxDilutionEffect = params.maxDilutionEffect;
     m_maxTurbulenceEffect = params.maxTurbulenceEffect;
     m_lowEfficiencyAttenuation = params.lowEfficiencyAttenuation;
+    m_o2PerFuel = params.o2PerFuel;
+    m_productsPerReactants = params.productsPerReactants;
+    m_ignitionDelayA = params.ignitionDelayA;
+    m_ignitionDelayPressureExponent = params.ignitionDelayPressureExponent;
+    m_ignitionDelayActivationTemperature = params.ignitionDelayActivationTemperature;
+    m_premixedBurnFraction = params.premixedBurnFraction;
+    m_premixedBurnTime = params.premixedBurnTime;
+    m_diffusionBurnRate = params.diffusionBurnRate;
+    m_latentHeat = params.latentHeat;
+}
+
+double Fuel::ignitionDelay(double T, double P) const {
+    if (T <= 0 || P <= 0) return 1E9;
+
+    const double P_ratio = P / units::pressure(1.0, units::atm);
+    return m_ignitionDelayA
+        * std::pow(P_ratio, -m_ignitionDelayPressureExponent)
+        * std::exp(m_ignitionDelayActivationTemperature / T);
 }
 
 double Fuel::flameSpeed(

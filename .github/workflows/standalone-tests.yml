@@ -103,3 +103,7 @@ jobs:
       run: |
         build/engine_render/release/engine_render engines/atg-video-2/03_2jz.mr build/2jz.wav --scenario idle
         build/engine_render/release/engine_render engines/atg-video-2/03_2jz_gte.mr build/2jz_gte.wav
+    - name: Render the diesels (cranked, idling and governed on their own; a dynamometer pull)
+      run: |
+        build/engine_render/release/engine_render engines/diesel/01_i4_19_tdi.mr build/i4_diesel.wav --scenario free
+        build/engine_render/release/engine_render engines/diesel/02_i6_59_truck.mr build/i6_diesel.wav --scenario diesel

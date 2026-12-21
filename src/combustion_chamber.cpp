@@ -37,6 +37,10 @@ CombustionChamber::CombustionChamber() {
     m_intakeFlowRate = 0;
 
     m_fuel = nullptr;
+    m_lastInjectionMass = 0;
+    m_totalInjectedMass = 0;
+    m_lastEventAfr = 0;
+    m_injecting = false;
 }
 
 CombustionChamber::~CombustionChamber() {
@@ -308,11 +312,19 @@ void CombustionChamber::flow(double dt) {
         m_lit = false;
     }
 
+    if (std::abs(intakeFlow) > 1E-9 && m_dieselEvent.active) {
+        m_dieselEvent.active = false;
+    }
+
+    if (m_dieselEvent.active) {
+        updateDieselEvent(dt);
+    }
+
     m_exhaustFlow = exhaustFlow;
     m_lastTimestepTotalExhaustFlow += exhaustFlow;
     m_lastTimestepTotalIntakeFlow += intakeFlow;
 
-    if (m_lit) {
+    if (m_lit && !m_dieselEvent.active) {
         CylinderBank *bank = m_head->getCylinderBank();
         const double totalTravel_x = bank->getBore() / 2;
         const double totalTravel_y = volume / bank->boreSurfaceArea();
@@ -354,7 +366,115 @@ void CombustionChamber::flow(double dt) {
     }
 }
 
+void CombustionChamber::startInjection(double fuelMass, double injectionRate) {
+    m_lastInjectionMass = fuelMass;
+    m_injecting = true;
+
+    m_dieselEvent = DieselEvent();
+    if (fuelMass <= 0 || injectionRate <= 0) {
+        m_lastEventAfr = 0;
+        return;
+    }
+
+    m_dieselEvent.active = true;
+    m_dieselEvent.injectionRemaining = fuelMass;
+    m_dieselEvent.injectionRate = injectionRate;
+    m_dieselEvent.trapped_o2_n = m_system.n_o2();
+}
+
+double CombustionChamber::burnFuel(double n_fuel) {
+    if (n_fuel <= 0) return 0;
+
+    // A stoichiometric parcel: react() takes whatever of it the cylinder still holds.
+    const double o2PerFuel = m_fuel->getO2PerFuel();
+    GasSystem::Mix parcel;
+    parcel.p_fuel = 1 / (1 + o2PerFuel);
+    parcel.p_o2 = o2PerFuel / (1 + o2PerFuel);
+    parcel.p_inert = 0;
+
+    const double fuelBurned = m_system.react(
+        n_fuel * (1 + o2PerFuel),
+        parcel,
+        o2PerFuel,
+        m_fuel->getProductsPerReactants());
+    const double massFuelBurned = fuelBurned * m_fuel->getMolecularMass();
+    m_system.changeEnergy(
+        massFuelBurned * m_fuel->getEnergyDensity() * m_fuel->getMaxBurningEfficiency());
+    m_nBurntFuel += massFuelBurned;
+    m_dieselEvent.burned_n += fuelBurned;
+
+    return fuelBurned;
+}
+
+void CombustionChamber::updateDieselEvent(double dt) {
+    DieselEvent &e = m_dieselEvent;
+
+    // Injection: liquid fuel at about injector temperature, taking its latent heat from the charge as it evaporates.
+    if (e.injectionRemaining > 0) {
+        const double dm = std::fmin(e.injectionRemaining, e.injectionRate * dt);
+        const double dn = dm / m_fuel->getMolecularMass();
+        GasSystem::Mix fuel;
+        fuel.p_fuel = 1.0;
+        fuel.p_inert = 0.0;
+        fuel.p_o2 = 0.0;
+        m_system.gainN(
+            dn,
+            GasSystem::kineticEnergyPerMol(units::celcius(60.0), m_system.degreesOfFreedom()),
+            fuel);
+        m_system.changeEnergy(-dm * m_fuel->getLatentHeat());
+
+        e.injectionRemaining -= dm;
+        m_totalInjectedMass += dm;
+        e.injected_n += dn;
+    }
+
+    if (!e.ignited) {
+        if (e.injected_n > 0) {
+            e.delayIntegral += dt / m_fuel->ignitionDelay(m_system.temperature(), m_system.pressure());
+        }
+
+        if (e.delayIntegral >= 1.0) {
+            // Auto-ignition: what mixed during the delay goes up at once.
+            e.ignited = true;
+            e.premixed_n = m_fuel->getPremixedBurnFraction() * m_system.n_fuel();
+            m_lit = true;
+            m_litLastFrame = true;
+        }
+    }
+
+    if (e.ignited) {
+        const double n_fuel = m_system.n_fuel();
+        const double premixed = std::fmin(e.premixed_n, n_fuel)
+            * (1 - std::exp(-dt / m_fuel->getPremixedBurnTime()));
+        e.premixed_n = std::fmax(e.premixed_n - premixed, 0.0);
+
+        const double turbulence = std::fmax(
+            m_meanPistonSpeedToTurbulence->sampleTriangle(calculateMeanPistonSpeed()),
+            0.2);
+        const double mixingRate = m_fuel->getDiffusionBurnRate() * turbulence;
+        const double unmixed = std::fmax(n_fuel - premixed - e.premixed_n, 0.0);
+        const double diffusion = unmixed * (1 - std::exp(-mixingRate * dt));
+
+        burnFuel(premixed + diffusion);
+
+        if (e.injectionRemaining <= 0 && m_system.n_fuel() < 1E-3 * e.injected_n) {
+            e.active = false;
+            m_lit = false;
+        }
+    }
+
+    if (e.injected_n > 0) {
+        // Air/fuel by mass, counting the fresh air the trapped oxygen stands for (23.2 % O2 by mass).
+        constexpr double oxygenMolarMass = units::mass(31.9988, units::g);
+        m_lastEventAfr =
+            (oxygenMolarMass * e.trapped_o2_n / 0.232)
+            / (e.injected_n * m_fuel->getMolecularMass());
+    }
+}
+
 double CombustionChamber::lastEventAfr() const {
+    if (m_injecting) return m_lastEventAfr;
+
     const double totalFuel = m_flameEvent.globalMix.p_fuel * m_flameEvent.total_n;
     const double totalOxygen = m_flameEvent.globalMix.p_o2 * m_flameEvent.total_n;
     const double totalInert = m_flameEvent.globalMix.p_inert * m_flameEvent.total_n;

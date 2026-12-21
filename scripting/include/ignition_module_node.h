@@ -31,6 +31,15 @@ namespace es_script {
             params.timingCurve = m_timingCurve->generate(context);
             params.cylinderCount = engine->getCylinderCount();
             params.limiterDuration = m_limiterDuration;
+            params.compressionIgnition = m_compressionIgnition;
+            params.fullLoadFuel = (m_fullLoadFuel != nullptr)
+                ? m_fullLoadFuel->generate(context)
+                : nullptr;
+            params.injectionRate = m_injectionRate;
+            params.idleSpeed = m_idleSpeed;
+            params.idleGovernorGain = m_idleGovernorGain;
+            params.governedSpeed = m_governedSpeed;
+            params.governorDroop = m_governorDroop;
             engine->getIgnitionModule()->initialize(params);
 
             for (const Post &post : m_posts) {
@@ -56,6 +65,13 @@ namespace es_script {
             addInput("timing_curve", &m_timingCurve);
             addInput("rev_limit", &m_revLimit);
             addInput("limiter_duration", &m_limiterDuration);
+            addInput("compression_ignition", &m_compressionIgnition);
+            addInput("full_load_fuel", &m_fullLoadFuel);
+            addInput("injection_rate", &m_injectionRate);
+            addInput("idle_speed", &m_idleSpeed);
+            addInput("idle_governor_gain", &m_idleGovernorGain);
+            addInput("governed_speed", &m_governedSpeed);
+            addInput("governor_droop", &m_governorDroop);
 
             ObjectReferenceNode<IgnitionModuleNode>::registerInputs();
         }
@@ -70,6 +86,13 @@ namespace es_script {
         double m_revLimit = 0.0;
         FunctionNode *m_timingCurve = nullptr;
         double m_limiterDuration = 0.0;
+        bool m_compressionIgnition = false;
+        FunctionNode *m_fullLoadFuel = nullptr;
+        double m_injectionRate = 0.0;
+        double m_idleSpeed = 0.0;
+        double m_idleGovernorGain = 0.0;
+        double m_governedSpeed = 0.0;
+        double m_governorDroop = 0.0;
         std::vector<Post> m_posts;
     };
 
