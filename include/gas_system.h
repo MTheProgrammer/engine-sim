@@ -53,7 +53,13 @@ class GasSystem {
         void changeMix(const Mix &mix);
         void injectFuel(double n);
 
-        double react(double n, const Mix &mix);
+        // Burns up to n mol of `mix` (its fuel and O2 shares) in the system. The default stoichiometry is octane's
+        // (25 O2 : 2 fuel, 34 mol of products per 27 of reactants); diesel passes its own.
+        double react(
+            double n,
+            const Mix &mix,
+            double o2PerFuel = 25.0 / 2,
+            double productsPerReactants = (16.0 + 18.0) / (25 + 2));
         static double flowConstant(double flowRate, double P, double pressureDrop, double T, double hcr);
         static double k_28inH2O(double flowRateScfm);
         static double k_carb(double flowRateScfm);

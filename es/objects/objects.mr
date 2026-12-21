@@ -62,7 +62,51 @@ public node fuel => __engine_sim__fuel {
     input low_efficiency_attenuation [float]: 0.6;
     input max_turbulence_effect [float]: 2.0;
     input max_dilution_effect [float]: 10.0;
+
+    // Stoichiometry: octane's by default.
+    input o2_per_fuel [float]: 25 / 2.0;
+    input products_per_reactants [float]: (16.0 + 18.0) / (25.0 + 2.0);
+
+    // Compression ignition (diesel_injection_pump only). Ignition delay (Wolfer):
+    //   tau = a * (P / 1 atm)^-pressure_exponent * exp(activation_temperature / T)
+    input ignition_delay_a [float]: 0.08 * units.sec / 1000.0;
+    input ignition_delay_pressure_exponent [float]: 1.02;
+    input ignition_delay_activation_temperature [float]: 4650.0;
+    input premixed_burn_fraction [float]: 0.8;              // of the fuel injected during the delay
+    input premixed_burn_time [float]: 0.25 * units.sec / 1000.0;
+    input diffusion_burn_rate [float]: 120.0;               // 1/s per unit of turbulence
+    input latent_heat [float]: 250.0 * units.kJ / units.kg;
     alias output __out [fuel_channel];
+}
+
+// Diesel fuel (C12H23): 4 C12H23 + 71 O2 -> 48 CO2 + 46 H2O.
+public node diesel_fuel {
+    input name: "Diesel";
+    input molecular_mass: 167.3 * units.g;
+    input energy_density: 45.5 * units.kJ / units.g;
+    input density: 0.832 * units.kg / units.L;
+    input max_burning_efficiency: 0.85;     // share of the fuel's energy released as heat
+    input ignition_delay_a: 0.08 * units.sec / 1000.0;
+    input ignition_delay_activation_temperature: 4650.0;
+    input premixed_burn_fraction: 0.8;
+    input premixed_burn_time: 0.25 * units.sec / 1000.0;
+    input diffusion_burn_rate: 120.0;
+    alias output __out:
+        fuel(
+            name: name,
+            molecular_mass: molecular_mass,
+            energy_density: energy_density,
+            density: density,
+            max_burning_efficiency: max_burning_efficiency,
+            molecular_afr: 71.0 / 4.0,
+            o2_per_fuel: 71.0 / 4.0,
+            products_per_reactants: (48.0 + 46.0) / (71.0 + 4.0),
+            ignition_delay_a: ignition_delay_a,
+            ignition_delay_activation_temperature: ignition_delay_activation_temperature,
+            premixed_burn_fraction: premixed_burn_fraction,
+            premixed_burn_time: premixed_burn_time,
+            diffusion_burn_rate: diffusion_burn_rate
+        );
 }
 
 // Engine
@@ -493,6 +537,7 @@ public node intake_parameters {
     input runner_length: 4.0 * units.inch;
     input runner_flow_rate: k_carb(200.0);
     input velocity_decay: 0.25;
+    input premix_fuel: true;    // false: air only (a diesel's fuel is injected into the cylinder)
 }
 
 private node _intake => __engine_sim__intake {
@@ -506,6 +551,8 @@ private node _intake => __engine_sim__intake {
     input throttle_gamma [float];
     input runner_length [float];
     input velocity_decay [float];
+    input premix_fuel [bool];
+    input turbo [turbocharger_channel];
     alias output __out [intake_channel];
 }
 
@@ -521,6 +568,10 @@ public node intake {
     input throttle_gamma: parameters.throttle_gamma;
     input runner_length: parameters.runner_length;
     input velocity_decay: parameters.velocity_decay;
+    input premix_fuel: parameters.premix_fuel;
+    // A turbocharger (one that an exhaust system drives) to draw the air from at its boost pressure. Default: none,
+    // the intake breathes the atmosphere.
+    input turbo: no_turbocharger();
     alias output __out [_intake]:
         _intake(
             plenum_volume: plenum_volume,
@@ -532,7 +583,9 @@ public node intake {
             idle_throttle_plate_position: idle_throttle_plate_position,
             throttle_gamma: throttle_gamma,
             runner_length: runner_length,
-            velocity_decay: velocity_decay
+            velocity_decay: velocity_decay,
+            premix_fuel: premix_fuel,
+            turbo: turbo
         );
 }
 
@@ -553,6 +606,10 @@ public node turbocharger_parameters {
     input max_boost: 80.0 * units.kPa;          // wastegate set point (gauge)
     input blow_off_valve: true;                 // false: the compressor surges (flutter) on a lift instead
     input whine_frequency: 7000.0;              // Hz, the audible whine at full shaft speed
+    // Charge air, when an intake names this turbo as its `turbo` (otherwise the turbo is only heard):
+    input compressor_efficiency: 0.7;
+    input intercooler_effectiveness: 0.0;       // 0: no intercooler, 1: the charge back to ambient temperature
+    input back_pressure_ratio: 0.8;             // exhaust back pressure per unit of boost
     input volume: 1.0;
     input whine_volume: 1.0;
     input whoosh_volume: 1.0;
@@ -570,6 +627,9 @@ private node _turbocharger => __engine_sim__turbocharger {
     input max_boost [float];
     input blow_off_valve [bool];
     input whine_frequency [float];
+    input compressor_efficiency [float];
+    input intercooler_effectiveness [float];
+    input back_pressure_ratio [float];
     input volume [float];
     input whine_volume [float];
     input whoosh_volume [float];
@@ -588,6 +648,9 @@ public node turbocharger {
     input max_boost: parameters.max_boost;
     input blow_off_valve: parameters.blow_off_valve;
     input whine_frequency: parameters.whine_frequency;
+    input compressor_efficiency: parameters.compressor_efficiency;
+    input intercooler_effectiveness: parameters.intercooler_effectiveness;
+    input back_pressure_ratio: parameters.back_pressure_ratio;
     input volume: parameters.volume;
     input whine_volume: parameters.whine_volume;
     input whoosh_volume: parameters.whoosh_volume;
@@ -604,6 +667,9 @@ public node turbocharger {
             max_boost: max_boost,
             blow_off_valve: blow_off_valve,
             whine_frequency: whine_frequency,
+            compressor_efficiency: compressor_efficiency,
+            intercooler_effectiveness: intercooler_effectiveness,
+            back_pressure_ratio: back_pressure_ratio,
             volume: volume,
             whine_volume: whine_volume,
             whoosh_volume: whoosh_volume,
@@ -626,6 +692,9 @@ public node no_turbocharger {
             max_boost: parameters.max_boost,
             blow_off_valve: parameters.blow_off_valve,
             whine_frequency: parameters.whine_frequency,
+            compressor_efficiency: parameters.compressor_efficiency,
+            intercooler_effectiveness: parameters.intercooler_effectiveness,
+            back_pressure_ratio: parameters.back_pressure_ratio,
             volume: parameters.volume,
             whine_volume: parameters.whine_volume,
             whoosh_volume: parameters.whoosh_volume,
@@ -689,7 +758,47 @@ public node ignition_module => __engine_sim__ignition_module {
     input timing_curve [function];
     input rev_limit [float]: 7000.0 * units.rpm;
     input limiter_duration [float]: 0.5 * units.sec;
+
+    // Diesel injection pump (see diesel_injection_pump); a spark ignition module leaves these alone.
+    input compression_ignition [bool]: false;
+    input full_load_fuel [function]: function();
+    input injection_rate [float]: 0.0;
+    input idle_speed [float]: 0.0;
+    input idle_governor_gain [float]: 4.0;
+    input governed_speed [float]: 0.0;
+    input governor_droop [float]: 0.0;
     alias output __out [ignition_module_channel];
+}
+
+// Diesel injection pump: wired like an ignition module (ignition wires, firing order), but each event starts a fuel
+// injection that lights by compression. The timing curve gives the start of injection (degrees before TDC against
+// crank speed); full_load_fuel gives the fuel mass per injection at full pedal against crank speed (the torque
+// curve). The pedal sets the share of it, a low-idle governor holds idle_speed with no pedal, and a high-idle
+// governor takes the fuel away over the governor_droop below governed_speed: a diesel has no throttle and no rev
+// limiter. rev_limit stays as a last resort.
+public node diesel_injection_pump {
+    input timing_curve;
+    input full_load_fuel;
+    input injection_rate: 60.0 * units.g / units.sec;
+    input idle_speed: 800 * units.rpm;
+    input idle_governor_gain: 4.0;
+    input governed_speed: 5000 * units.rpm;
+    input governor_droop: 400 * units.rpm;
+    input rev_limit: governed_speed + 500 * units.rpm;
+    input limiter_duration: 0.1 * units.sec;
+    alias output __out:
+        ignition_module(
+            timing_curve: timing_curve,
+            rev_limit: rev_limit,
+            limiter_duration: limiter_duration,
+            compression_ignition: true,
+            full_load_fuel: full_load_fuel,
+            injection_rate: injection_rate,
+            idle_speed: idle_speed,
+            idle_governor_gain: idle_governor_gain,
+            governed_speed: governed_speed,
+            governor_droop: governor_droop
+        );
 }
 
 public node ignition_wire => __engine_sim__ignition_wire {

@@ -5,6 +5,7 @@
 
 #include "engine_context.h"
 #include "function_node.h"
+#include "turbocharger_node.h"
 
 #include "engine_sim.h"
 
@@ -23,6 +24,16 @@ namespace es_script {
             Intake::Parameters parameters = m_parameters;
             intake->initialize(parameters);
 
+            // Only a turbo that an exhaust system drives exists in the engine; another one leaves the intake
+            // atmospheric.
+            if (m_turbocharger != nullptr && m_turbocharger->isEnabled()) {
+                Turbocharger *turbo = context->getTurbocharger(m_turbocharger);
+                if (turbo != nullptr) {
+                    intake->setTurbocharger(turbo);
+                    turbo->setBoostsIntake(true);
+                }
+            }
+
             return intake;
         }
 
@@ -38,6 +49,8 @@ namespace es_script {
             addInput("throttle_gamma", &m_throttleGammaUnused);
             addInput("runner_length", &m_parameters.RunnerLength);
             addInput("velocity_decay", &m_parameters.VelocityDecay);
+            addInput("premix_fuel", &m_parameters.PremixFuel);
+            addInput("turbo", &m_turbocharger, InputTarget::Type::Object);
 
             ObjectReferenceNode<IntakeNode>::registerInputs();
         }
@@ -51,6 +64,7 @@ namespace es_script {
 
         double m_throttleGammaUnused = 0.0; // Deprecated; to be removed in a future release
         Intake::Parameters m_parameters;
+        TurbochargerNode *m_turbocharger = nullptr;
     };
 
 } /* namespace es_script */

@@ -299,9 +299,18 @@ void PistonEngineSimulator::simulateStep_() {
     im->update(timestep);
 
     const int cylinderCount = m_engine->getCylinderCount();
+    const bool compressionIgnition = im->isCompressionIgnition();
+    const double pedal = 1.0 - m_engine->getThrottle();
     for (int i = 0; i < cylinderCount; ++i) {
         if (im->getIgnitionEvent(i)) {
-            m_engine->getChamber(i)->ignite();
+            if (compressionIgnition) {
+                m_engine->getChamber(i)->startInjection(
+                    im->getInjectionQuantity(pedal),
+                    im->getInjectionRate());
+            }
+            else {
+                m_engine->getChamber(i)->ignite();
+            }
         }
 
         m_engine->getChamber(i)->update(timestep);
@@ -330,7 +339,8 @@ void PistonEngineSimulator::simulateStep_() {
         }
     }
 
-    const double throttleOpening = 1.0 - m_engine->getThrottle();
+    // A diesel has no throttle: its turbo always sees an open intake (no blow-off; boost follows the exhaust).
+    const double throttleOpening = compressionIgnition ? 1.0 : 1.0 - m_engine->getThrottle();
     for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
         m_engine->getTurbocharger(i)->process(timestep, throttleOpening);
     }

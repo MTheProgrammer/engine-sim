@@ -1,6 +1,7 @@
 #include "../include/intake.h"
 
 #include "../include/units.h"
+#include "../include/turbocharger.h"
 
 #include <cmath>
 
@@ -15,6 +16,9 @@ Intake::Intake() {
     m_totalFuelInjected = 0;
     m_molecularAfr = 0;
     m_runnerLength = 0;
+    m_velocityDecay = 0;
+    m_premixFuel = true;
+    m_turbocharger = nullptr;
 }
 
 Intake::~Intake() {
@@ -51,6 +55,7 @@ void Intake::initialize(Parameters &params) {
     m_crossSectionArea = params.CrossSectionArea;
     m_velocityDecay = params.VelocityDecay;
     m_runnerFlowRate = params.RunnerFlowRate;
+    m_premixFuel = params.PremixFuel;
 }
 
 void Intake::destroy() {
@@ -58,6 +63,11 @@ void Intake::destroy() {
 }
 
 void Intake::process(double dt) {
+    if (!m_premixFuel) {
+        processAirOnly(dt);
+        return;
+    }
+
     const double ideal_afr = 0.8 * m_molecularAfr * 4;
     const double current_afr = (m_system.mix().p_o2 + m_system.mix().p_inert) / m_system.mix().p_fuel;
 
@@ -84,13 +94,13 @@ void Intake::process(double dt) {
     flowParams.direction_y = -1.0;
     flowParams.dt = dt;
 
-    m_atmosphere.reset(units::pressure(1.0, units::atm), units::celcius(25.0), fuelAirMix);
+    m_atmosphere.reset(sourcePressure(), sourceTemperature(), fuelAirMix);
     flowParams.system_0 = &m_atmosphere;
     flowParams.system_1 = &m_system;
     flowParams.k_flow = flowAttenuation * m_inputFlowK;
     m_flow = m_system.flow(flowParams);
 
-    m_atmosphere.reset(units::pressure(1.0, units::atm), units::celcius(25.0), fuelMix);
+    m_atmosphere.reset(sourcePressure(), sourceTemperature(), fuelMix);
     flowParams.system_0 = &m_atmosphere;
     flowParams.system_1 = &m_system;
     flowParams.k_flow = m_idleFlowK;
@@ -106,4 +116,42 @@ void Intake::process(double dt) {
     if (idleCircuitFlow > 0) {
         m_totalFuelInjected += fuelMix.p_fuel * idleCircuitFlow;
     }
+}
+
+void Intake::processAirOnly(double dt) {
+    GasSystem::Mix air;
+    air.p_fuel = 0.0;
+    air.p_inert = 0.75;
+    air.p_o2 = 0.25;
+
+    const double throttle = getThrottlePlatePosition();
+    const double flowAttenuation = std::cos(throttle * constants::pi / 2);
+
+    GasSystem::FlowParameters flowParams;
+    flowParams.crossSectionArea_0 = units::area(10, units::m2);
+    flowParams.crossSectionArea_1 = m_crossSectionArea;
+    flowParams.direction_x = 0.0;
+    flowParams.direction_y = -1.0;
+    flowParams.dt = dt;
+
+    m_atmosphere.reset(sourcePressure(), sourceTemperature(), air);
+    flowParams.system_0 = &m_atmosphere;
+    flowParams.system_1 = &m_system;
+    flowParams.k_flow = flowAttenuation * m_inputFlowK;
+    m_flow = m_system.flow(flowParams);
+
+    m_system.dissipateExcessVelocity();
+    m_system.updateVelocity(dt, m_velocityDecay);
+}
+
+double Intake::sourcePressure() const {
+    return (m_turbocharger != nullptr)
+        ? m_turbocharger->getChargePressure()
+        : units::pressure(1.0, units::atm);
+}
+
+double Intake::sourceTemperature() const {
+    return (m_turbocharger != nullptr)
+        ? m_turbocharger->getChargeTemperature()
+        : units::celcius(25.0);
 }

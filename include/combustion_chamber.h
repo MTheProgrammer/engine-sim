@@ -36,6 +36,20 @@ class CombustionChamber : public atg_scs::ForceGenerator {
             GasSystem::Mix globalMix;
         };
 
+        // A diesel combustion event: fuel injected into hot compressed air, lighting by itself after the ignition
+        // delay, burning first in a premixed spike and then as fast as it mixes with the air.
+        struct DieselEvent {
+            bool active = false;
+            bool ignited = false;
+            double injectionRemaining = 0;  // kg still to inject
+            double injectionRate = 0;       // kg/s
+            double delayIntegral = 0;       // Livengood-Wu: ignition at 1
+            double injected_n = 0;          // mol injected
+            double burned_n = 0;            // mol burned
+            double premixed_n = 0;          // mol left for the premixed burn
+            double trapped_o2_n = 0;        // mol O2 in the cylinder when the injection started
+        };
+
         struct FrictionModelParams {
             double frictionCoeff = 0.06;
             double breakawayFriction = units::force(50, units::N);
@@ -65,6 +79,10 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         bool popLitLastFrame();
 
         void ignite();
+        void startInjection(double fuelMass, double injectionRate);
+        double getLastInjectionMass() const { return m_lastInjectionMass; }
+        double getTotalInjectedMass() const { return m_totalInjectedMass; }
+        void resetTotalInjectedMass() { m_totalInjectedMass = 0; }
         void update(double dt);
         void flow(double dt);
 
@@ -83,6 +101,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         GasSystem m_intakeRunnerAndManifold;
         GasSystem m_exhaustRunnerAndPrimary;
         FlameEvent m_flameEvent;
+        DieselEvent m_dieselEvent;
         bool m_lit;
 
         FrictionModelParams m_frictionModel;
@@ -93,6 +112,13 @@ class CombustionChamber : public atg_scs::ForceGenerator {
     protected:
         double calculateFrictionForce(double v) const;
         void updateCycleStates();
+        void updateDieselEvent(double dt);
+        double burnFuel(double n_fuel);
+
+        double m_lastInjectionMass;
+        double m_totalInjectedMass;
+        double m_lastEventAfr;
+        bool m_injecting;     // a diesel: its events are injections
 
         double m_intakeFlowRate;
         double m_exhaustFlowRate;
