@@ -1,0 +1,393 @@
+// VW Passat B5 1.9 TDI, engine code AFN: 1896 cc inline-4, 79.5 x 95.5 mm, 19.5:1, SOHC 8 valves, direct injection
+// from a Bosch VP37 distributor pump, Garrett VNT turbo with intercooler. Factory: 110 PS (81 kW) at 4150 rpm,
+// 235 Nm at 1900 rpm, idle 903 rpm. In a B5 Passat saloon with the 5-speed manual.
+//
+// Compression ignition: the intake carries air only and has no throttle (premix_fuel: false, the plate always open),
+// and a diesel_injection_pump meters the fuel into each cylinder, where it lights by itself after its ignition delay.
+// The pedal sets the fuel; the pump's governors hold idle and stop the engine at its governed speed. The turbo is a
+// sound model (the engine breathes at atmospheric pressure), so the fuel is held to what the unboosted air can burn.
+
+import "engine_sim.mr"
+
+units units()
+constants constants()
+impulse_response_library ir_lib()
+
+private node afn_wires {
+    output wire1: ignition_wire();
+    output wire2: ignition_wire();
+    output wire3: ignition_wire();
+    output wire4: ignition_wire();
+}
+
+label cycle(2 * 360 * units.deg)
+
+private node afn_injection_pump {
+    input wires;
+    alias output __out: pump;
+
+    // Start of injection, before TDC.
+    function timing_curve(1000 * units.rpm)
+    timing_curve
+        .add_sample(0 * units.rpm, 3 * units.deg)
+        .add_sample(1000 * units.rpm, 3 * units.deg)
+        .add_sample(2000 * units.rpm, 6 * units.deg)
+        .add_sample(3000 * units.rpm, 9 * units.deg)
+        .add_sample(4000 * units.rpm, 12 * units.deg)
+        .add_sample(5000 * units.rpm, 13 * units.deg)
+
+    // Fuel per injection at full pedal, set to give the factory torque curve (235 Nm at 1900 rpm, 81 kW at
+    // 4150 rpm). The real engine burns it in boosted air; here the turbo is only heard, so the same fuel burns in
+    // unboosted air, richer than the real engine's full-load mixture but still lean of stoichiometric.
+    function full_load_fuel(500 * units.rpm)
+    full_load_fuel
+        .add_sample(0 * units.rpm, 31 * units.mg)
+        .add_sample(1000 * units.rpm, 33 * units.mg)
+        .add_sample(1500 * units.rpm, 40 * units.mg)
+        .add_sample(1900 * units.rpm, 43.5 * units.mg)
+        .add_sample(2500 * units.rpm, 43 * units.mg)
+        .add_sample(3000 * units.rpm, 41 * units.mg)
+        .add_sample(3500 * units.rpm, 41 * units.mg)
+        .add_sample(4150 * units.rpm, 41.5 * units.mg)
+        .add_sample(4500 * units.rpm, 39 * units.mg)
+        .add_sample(5000 * units.rpm, 35 * units.mg)
+
+    diesel_injection_pump pump(
+        timing_curve: timing_curve,
+        full_load_fuel: full_load_fuel,
+        injection_rate: 30 * units.g / units.sec,
+        idle_speed: 903 * units.rpm,
+        idle_governor_gain: 5.0,
+        governed_speed: 5000 * units.rpm,
+        governor_droop: 500 * units.rpm
+    )
+
+    pump
+        .connect_wire(wires.wire1, (0.0 / 4.0) * cycle)
+        .connect_wire(wires.wire3, (1.0 / 4.0) * cycle)
+        .connect_wire(wires.wire4, (2.0 / 4.0) * cycle)
+        .connect_wire(wires.wire2, (3.0 / 4.0) * cycle)
+}
+
+private node afn_camshafts {
+    input intake_lobe_profile;
+    input exhaust_lobe_profile;
+    input intake_lobe_center: 110.0 * units.deg;
+    input exhaust_lobe_center: 110.0 * units.deg;
+    input base_radius: 18.0 * units.mm;
+
+    output intake_cam: _intake_cam;
+    output exhaust_cam: _exhaust_cam;
+
+    camshaft_parameters params(
+        advance: 0.0 * units.deg,
+        base_radius: base_radius
+    )
+
+    camshaft _intake_cam(params, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam(params, lobe_profile: exhaust_lobe_profile)
+
+    label rot(2 * (360 / 4.0) * units.deg)
+    label rot360(360 * units.deg)
+
+    // 1 3 4 2
+    _exhaust_cam
+        .add_lobe((rot360 - exhaust_lobe_center) + 0 * rot)
+        .add_lobe((rot360 - exhaust_lobe_center) + 3 * rot)
+        .add_lobe((rot360 - exhaust_lobe_center) + 1 * rot)
+        .add_lobe((rot360 - exhaust_lobe_center) + 2 * rot)
+
+    _intake_cam
+        .add_lobe(rot360 + intake_lobe_center + 0 * rot)
+        .add_lobe(rot360 + intake_lobe_center + 3 * rot)
+        .add_lobe(rot360 + intake_lobe_center + 1 * rot)
+        .add_lobe(rot360 + intake_lobe_center + 2 * rot)
+}
+
+private node afn_head {
+    input intake_camshaft;
+    input exhaust_camshaft;
+    input chamber_volume;
+    input flow_attenuation: 1.0;
+    alias output __out: head;
+
+    // One valve per port (8 valves).
+    function intake_flow(50 * units.thou)
+    intake_flow
+        .add_flow_sample(0, 0 * flow_attenuation)
+        .add_flow_sample(50, 50 * flow_attenuation)
+        .add_flow_sample(100, 95 * flow_attenuation)
+        .add_flow_sample(150, 140 * flow_attenuation)
+        .add_flow_sample(200, 180 * flow_attenuation)
+        .add_flow_sample(250, 210 * flow_attenuation)
+        .add_flow_sample(300, 230 * flow_attenuation)
+        .add_flow_sample(350, 240 * flow_attenuation)
+        .add_flow_sample(400, 245 * flow_attenuation)
+        .add_flow_sample(450, 246 * flow_attenuation)
+
+    function exhaust_flow(50 * units.thou)
+    exhaust_flow
+        .add_flow_sample(0, 0 * flow_attenuation)
+        .add_flow_sample(50, 35 * flow_attenuation)
+        .add_flow_sample(100, 68 * flow_attenuation)
+        .add_flow_sample(150, 105 * flow_attenuation)
+        .add_flow_sample(200, 140 * flow_attenuation)
+        .add_flow_sample(250, 165 * flow_attenuation)
+        .add_flow_sample(300, 180 * flow_attenuation)
+        .add_flow_sample(350, 188 * flow_attenuation)
+        .add_flow_sample(400, 192 * flow_attenuation)
+        .add_flow_sample(450, 193 * flow_attenuation)
+
+    generic_cylinder_head head(
+        chamber_volume: chamber_volume,
+        intake_runner_volume: 120.0 * units.cc,
+        intake_runner_cross_section_area: 1.4 * units.inch * 1.4 * units.inch,
+        exhaust_runner_volume: 50.0 * units.cc,
+        exhaust_runner_cross_section_area: 1.2 * units.inch * 1.2 * units.inch,
+
+        intake_port_flow: intake_flow,
+        exhaust_port_flow: exhaust_flow,
+        valvetrain: standard_valvetrain(
+            intake_camshaft: intake_camshaft,
+            exhaust_camshaft: exhaust_camshaft
+        )
+    )
+}
+
+public node vw_passat_19_tdi_afn {
+    alias output __out: engine;
+
+    afn_wires wires()
+
+    engine engine(
+        name: "VW Passat 1.9 TDI [AFN, I4 turbo diesel]",
+        starter_torque: 200 * units.lb_ft,
+        starter_speed: 250 * units.rpm,
+        redline: 4500 * units.rpm,
+        dyno_min_speed: 1000 * units.rpm,
+        fuel: diesel_fuel(),
+        hf_gain: 0.01,
+        noise: 1.0,
+        jitter: 0.2,
+        simulation_frequency: 14000
+    )
+
+    label stroke(95.5 * units.mm)
+    label bore(79.5 * units.mm)
+    label rod_length(144 * units.mm)
+    label rod_mass(650 * units.g)
+    label compression_height(42 * units.mm)
+    label crank_mass(16 * units.kg)
+    label flywheel_mass(14 * units.kg)   // dual-mass flywheel
+    label flywheel_radius(6.5 * units.inch)
+    label compression_ratio(19.5)
+
+    label crank_moment(
+        disk_moment_of_inertia(mass: crank_mass, radius: stroke / 2)
+    )
+    label flywheel_moment(
+        disk_moment_of_inertia(mass: flywheel_mass, radius: flywheel_radius)
+    )
+    label other_moment( // Cams, gears, injection pump, pulleys [estimated]
+        disk_moment_of_inertia(mass: 15 * units.kg, radius: 8.0 * units.cm)
+    )
+
+    crankshaft c0(
+        throw: stroke / 2,
+        flywheel_mass: flywheel_mass,
+        mass: crank_mass,
+        friction_torque: 15.0 * units.lb_ft,
+        moment_of_inertia:
+            crank_moment + flywheel_moment + other_moment,
+        position_x: 0.0,
+        position_y: 0.0,
+        tdc: constants.pi / 2
+    )
+
+    // 1 3 4 2
+    rod_journal rj0(angle: 0 * units.deg)
+    rod_journal rj1(angle: 540 * units.deg)
+    rod_journal rj2(angle: 180 * units.deg)
+    rod_journal rj3(angle: 360 * units.deg)
+
+    c0
+        .add_rod_journal(rj0)
+        .add_rod_journal(rj1)
+        .add_rod_journal(rj2)
+        .add_rod_journal(rj3)
+
+    piston_parameters piston_params(
+        mass: (550 + 150) * units.g,
+        blowby: 0,
+        compression_height: compression_height,
+        wrist_pin_position: 0 * units.mm,
+        displacement: 0.0
+    )
+
+    connecting_rod_parameters cr_params(
+        mass: rod_mass,
+        moment_of_inertia: rod_moment_of_inertia(
+            mass: rod_mass,
+            length: rod_length
+        ),
+        center_of_mass: 0.0,
+        length: rod_length
+    )
+
+    cylinder_bank_parameters bank_params(
+        bore: bore,
+        deck_height: stroke / 2 + rod_length + compression_height
+    )
+
+    // Air only, no throttle.
+    intake intake(
+        plenum_volume: 1.5 * units.L,
+        plenum_cross_section_area: 25.0 * units.cm2,
+        intake_flow_rate: k_carb(600.0),
+        runner_flow_rate: k_carb(200.0),
+        runner_length: 10.0 * units.inch,
+        idle_flow_rate: k_carb(0.0),
+        idle_throttle_plate_position: 0.0,
+        premix_fuel: false
+    )
+
+    exhaust_system_parameters es_params(
+        outlet_flow_rate: k_carb(700.0),
+        primary_tube_length: 12.0 * units.inch,
+        primary_flow_rate: k_carb(250.0),
+        velocity_decay: 1.0
+    )
+
+    turbocharger turbo(
+        turbocharger_parameters(
+            // Garrett VNT-15 (GT1749V): small, spools early; about 1 bar at full load.
+            spool_flow: 70.0 * units.scfm,
+            spool_time: 0.5 * units.sec,
+            max_shaft_speed: 190000 * units.rpm,
+            max_boost: 100.0 * units.kPa,
+            max_pressure_ratio: 2.1,
+            blow_off_valve: false,
+            whine_frequency: 8200.0
+        )
+    )
+
+    exhaust_system exhaust0(
+        es_params,
+        length: 110.0 * units.inch,
+        audio_volume: 0.5,
+        impulse_response: ir_lib.mild_exhaust_0,
+        turbo: turbo)
+
+    label spacing(0.6 * units.inch)
+
+    cylinder_bank b0(bank_params, angle: 0)
+    b0
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.1)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj0,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire1,
+            primary_length: spacing * 6,
+            sound_attenuation: 0.9
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.05)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj1,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire2,
+            primary_length: spacing * 4,
+            sound_attenuation: 0.95
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.1)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj2,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire3,
+            primary_length: spacing * 2,
+            sound_attenuation: 0.9
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.05)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj3,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire4,
+            primary_length: spacing * 1,
+            sound_attenuation: 0.97
+        )
+
+    engine
+        .add_cylinder_bank(b0)
+
+    engine.add_crankshaft(c0)
+
+    // Mild cams with little overlap: a diesel cannot have the valves reach into its tiny clearance volume.
+    harmonic_cam_lobe intake_lobe(
+        duration_at_50_thou: 205 * units.deg,
+        gamma: 1.0,
+        lift: 9.5 * units.mm,
+        steps: 100
+    )
+
+    harmonic_cam_lobe exhaust_lobe(
+        duration_at_50_thou: 210 * units.deg,
+        gamma: 1.0,
+        lift: 9.5 * units.mm,
+        steps: 100
+    )
+
+    afn_camshafts camshaft(
+        intake_lobe_profile: intake_lobe,
+        exhaust_lobe_profile: exhaust_lobe,
+        intake_lobe_center: 112 * units.deg,
+        exhaust_lobe_center: 112 * units.deg
+    )
+
+    label swept_volume(constants.pi * (bore / 2) * (bore / 2) * stroke)
+    b0.set_cylinder_head (
+        afn_head(
+            chamber_volume: swept_volume / (compression_ratio - 1),
+            intake_camshaft: camshaft.intake_cam,
+            exhaust_camshaft: camshaft.exhaust_cam
+        )
+    )
+
+    engine.add_ignition_module(afn_injection_pump(wires: wires))
+}
+
+private node passat_b5_vehicle {
+    alias output __out:
+        vehicle(
+            mass: 1400 * units.kg,
+            drag_coefficient: 0.28,
+            cross_sectional_area: (68 * units.inch) * (48 * units.inch),    // about 2.1 m2
+            diff_ratio: 3.39,
+            tire_radius: 12.5 * units.inch,                                 // 195/65 R15
+            rolling_resistance: 450 * units.N
+        );
+}
+
+private node passat_b5_transmission {
+    alias output __out:
+        transmission(
+            max_clutch_torque: 350 * units.lb_ft
+        )
+        .add_gear(3.78)
+        .add_gear(2.06)
+        .add_gear(1.35)
+        .add_gear(0.97)
+        .add_gear(0.76);
+}
+
+public node main {
+    set_engine(vw_passat_19_tdi_afn())
+    set_vehicle(passat_b5_vehicle())
+    set_transmission(passat_b5_transmission())
+}

@@ -1,6 +1,6 @@
 // Headless renderer: an engine script through the simulator and synthesizer, to a WAV file.
 //
-//   engine_render <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N]
+//   engine_render <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]
 //
 // <engine.mr> is a script with a `main` node (set_engine / set_vehicle / set_transmission), as a path relative to
 // assets/ or absolute. The dynamometer holds the crank at each moment's rpm (hold mode) while the throttle follows the
@@ -39,7 +39,7 @@ std::vector<Key> scenario(const std::string &name) {
     if (name == "diesel") {
         // A pull through a diesel's (lower) rev range, held by the dynamometer.
         return {
-            {0.0, 0.0, 750},   {2.0, 0.0, 750},   {2.0, 1.0, 1000}, {8.0, 1.0, 3000}, {8.0, 0.0, 3000},
+            {0.0, 0.0, 750},   {2.0, 0.0, 750},   {2.0, 1.0, 1000}, {9.0, 1.0, 4500}, {9.0, 0.0, 3000},
             {10.0, 0.0, 1800}, {10.0, 0.5, 1800}, {12.0, 0.5, 1800}, {12.0, 0.0, 1800}, {14.0, 0.0, 750},
         };
     }
@@ -120,15 +120,17 @@ bool writeWav(const std::string &path, const std::vector<int16_t> &s, int rate) 
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]\n", argv[0]);
         return 2;
     }
     const std::string script = argv[1], outPath = argv[2];
     std::string scenarioName = "pull";
     unsigned seed = 1;
+    double reportInterval = 1.0;
     for (int i = 3; i + 1 < argc; i += 2) {
         if (std::strcmp(argv[i], "--scenario") == 0) scenarioName = argv[i + 1];
         else if (std::strcmp(argv[i], "--seed") == 0) seed = static_cast<unsigned>(std::atoi(argv[i + 1]));
+        else if (std::strcmp(argv[i], "--report") == 0) reportInterval = std::atof(argv[i + 1]);
     }
     std::srand(seed);
 
@@ -235,7 +237,7 @@ int main(int argc, char **argv) {
                     turbo->getShaftFraction(), turbo->getExhaustFlow(), turbo->getExhaustTemperature());
             }
             std::printf("\n");
-            nextReport += 1.0;
+            nextReport += reportInterval;
         }
     }
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
