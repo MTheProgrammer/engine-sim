@@ -267,7 +267,8 @@ public node vw_passat_19_tdi_afn {
             max_boost: 100.0 * units.kPa,
             max_pressure_ratio: 2.1,
             blow_off_valve: false,
-            whine_frequency: 8200.0
+            whine_frequency: 8200.0,
+            whine_volume: 0.25         // a VNT on a TDI is mostly whoosh, with a faint whistle
         )
     )
 
