@@ -7,6 +7,10 @@
 >
 > This fork starts from upstream `85f7c3b` and no longer tracks it. What it adds:
 >
+> - **More of the engine's sound**: combustion noise through the block (a diesel's clatter), the intake, an exhaust
+>   muffled by its turbine (an open wastegate lets more past), and an idle that is quieter than full load. Each has a
+>   setting in the engine scripts (`block_volume`, `intake_volume` and `leveling` of `engine`, `exhaust_muffling` of
+>   `turbocharger`) and a key in the application (J, K, L, O + scroll).
 > - **Turbochargers**: a turbine and a compressor on one shaft, moving a conserved mass of gas; spool, wastegate or
 >   variable geometry, blow-off valve or compressor surge, their sound, and real boost for an intake that draws
 >   from one (`turbocharger` in scripts; `assets/engines/diesel/03_vw_passat_19_tdi_afn.mr`,
@@ -74,6 +78,10 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | C + Scroll | High frequency gain |
 | V + Scroll | Low frequency noise |
 | B + Scroll | High frequency noise |
+| J + Scroll | Combustion noise (engine block) |
+| K + Scroll | Intake sound |
+| L + Scroll | Leveling (1: the exhaust is as loud at idle as at full load) |
+| O + Scroll | Turbo muffling of the exhaust |
 | N + Scroll | Simulation frequency |
 | M | Increase view layer |
 | , | Decrease view layer |

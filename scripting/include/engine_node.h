@@ -187,6 +187,9 @@ namespace es_script {
             addInput("hf_gain", &m_parameters.initialHighFrequencyGain);
             addInput("jitter", &m_parameters.initialJitter);
             addInput("noise", &m_parameters.initialNoise);
+            addInput("leveling", &m_parameters.initialLeveling);
+            addInput("block_volume", &m_parameters.initialBlockVolume);
+            addInput("intake_volume", &m_parameters.initialIntakeVolume);
 
             ObjectReferenceNode<EngineNode>::registerInputs();
         }

@@ -61,6 +61,9 @@ class Turbocharger {
             // The pipes and the intercooler between the compressor and the throttle.
             double chargeVolume = 4.0 * units::L;
 
+            // How much of the exhaust's sound the turbine takes: 0, none; 1, a usual turbine (Synthesizer).
+            double exhaustMuffling = 1.0;
+
             double volume = 1.0;
             double whineVolume = 1.0;
             double whooshVolume = 1.0;

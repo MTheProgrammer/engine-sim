@@ -1,6 +1,9 @@
 // Headless renderer: an engine script through the simulator and synthesizer, to a WAV file.
 //
 //   engine_render <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]
+//                 [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V]
+//
+// The second line's options override the script's sound settings (Synthesizer::AudioParameters).
 //
 // <engine.mr> is a script with a `main` node (set_engine / set_vehicle / set_transmission), as a path relative to
 // assets/ or absolute. The dynamometer holds the crank at each moment's rpm (hold mode) while the throttle follows the
@@ -18,11 +21,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 int main(int argc, char **argv) {
-    const char *usage = "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]\n";
+    const char *usage = "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]\n"
+        "    [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V]\n";
     if (argc < 3) {
         std::fprintf(stderr, usage, argv[0]);
         return 2;
@@ -31,13 +37,24 @@ int main(int argc, char **argv) {
     std::string scenarioName = "pull";
     unsigned seed = 1;
     double reportInterval = 1.0;
+    using Audio = Synthesizer::AudioParameters;
+    const struct { const char *name; float Audio::*parameter; } audioOptions[] = {
+        {"--volume", &Audio::volume}, {"--leveling", &Audio::leveling}, {"--muffling", &Audio::turboMuffling},
+        {"--block", &Audio::blockVolume}, {"--intake", &Audio::intakeVolume},
+    };
+    std::vector<std::pair<float Audio::*, float>> overrides;
     for (int i = 3; i + 1 < argc; i += 2) {
         if (std::strcmp(argv[i], "--scenario") == 0) scenarioName = argv[i + 1];
         else if (std::strcmp(argv[i], "--seed") == 0) seed = static_cast<unsigned>(std::atoi(argv[i + 1]));
         else if (std::strcmp(argv[i], "--report") == 0) reportInterval = std::atof(argv[i + 1]);
         else {
-            std::fprintf(stderr, usage, argv[0]);
-            return 2;
+            const auto option = std::find_if(std::begin(audioOptions), std::end(audioOptions),
+                [&](const auto &o) { return std::strcmp(argv[i], o.name) == 0; });
+            if (option == std::end(audioOptions)) {
+                std::fprintf(stderr, usage, argv[0]);
+                return 2;
+            }
+            overrides.push_back({option->parameter, static_cast<float>(std::atof(argv[i + 1]))});
         }
     }
     const std::vector<headless::Key> keys = headless::scenario(scenarioName);
@@ -54,6 +71,9 @@ int main(int argc, char **argv) {
     }
     Engine *engine = run.engine();
     Simulator *sim = run.simulator();
+    Audio audio = sim->synthesizer().getAudioParameters();
+    for (const auto &[parameter, value] : overrides) audio.*parameter = value;
+    sim->synthesizer().setAudioParameters(audio);
 
     std::printf("%s, scenario %s, %.0f s, simulation %.0f Hz\n", script.c_str(), scenarioName.c_str(),
         keys.back().time, engine->getSimulationFrequency());

@@ -34,6 +34,7 @@ namespace es_script {
             addInput("intercooler_effectiveness", &m_parameters.intercoolerEffectiveness);
             addInput("back_pressure_ratio", &m_parameters.backPressureRatio);
             addInput("charge_volume", &m_parameters.chargeVolume);
+            addInput("exhaust_muffling", &m_parameters.exhaustMuffling);
             addInput("volume", &m_parameters.volume);
             addInput("whine_volume", &m_parameters.whineVolume);
             addInput("whoosh_volume", &m_parameters.whooshVolume);

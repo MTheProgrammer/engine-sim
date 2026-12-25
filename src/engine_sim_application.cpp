@@ -18,6 +18,8 @@
 #include "../scripting/include/compiler.h"
 #include "../tools/common/wav.h"
 
+#include <iterator>
+#include <algorithm>
 #include <delta-studio/include/yds_sdl_window_system.h>
 #include <SDL.h>
 
@@ -799,70 +801,36 @@ void EngineSimApplication::processEngineInput() {
     m_lastMouseWheel = mouseWheel;
 
     bool fineControlInUse = false;
-    if (m_engine.IsKeyDown(ysKey::Code::Z)) {
-        const double rate = fineControlMode
-            ? 0.001
-            : 0.01;
+    using Audio = Synthesizer::AudioParameters;
+    const struct {
+        ysKey::Code key;
+        float Audio::*parameter;
+        double rate, fineRate, max;
+        const char *message;
+    } audioKeys[] = {
+        { ysKey::Code::Z, &Audio::volume, 0.01, 0.001, 1.0, "[Z] - Set volume to " },
+        { ysKey::Code::X, &Audio::convolution, 0.01, 0.001, 1.0, "[X] - Set convolution level to " },
+        { ysKey::Code::C, &Audio::dF_F_mix, 0.001, 0.00001, 1.0, "[C] - Set high freq. gain to " },
+        { ysKey::Code::V, &Audio::airNoise, 0.01, 0.001, 1.0, "[V] - Set low freq. noise to " },
+        { ysKey::Code::B, &Audio::inputSampleNoise, 0.01, 0.001, 1.0, "[B] - Set high freq. noise to " },
+        { ysKey::Code::J, &Audio::blockVolume, 0.01, 0.001, 4.0, "[J] - Set combustion noise to " },
+        { ysKey::Code::K, &Audio::intakeVolume, 0.01, 0.001, 4.0, "[K] - Set intake volume to " },
+        { ysKey::Code::L, &Audio::leveling, 0.01, 0.001, 1.0, "[L] - Set leveling to " },
+        { ysKey::Code::O, &Audio::turboMuffling, 0.01, 0.001, 1.0, "[O] - Set turbo muffling to " },
+    };
+    const auto audioKey = std::find_if(std::begin(audioKeys), std::end(audioKeys),
+        [this](const auto &k) { return m_engine.IsKeyDown(k.key); });
+    if (audioKey != std::end(audioKeys)) {
+        const double rate = fineControlMode ? audioKey->fineRate : audioKey->rate;
 
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.volume = clamp(audioParams.volume + mouseWheelDelta * rate * dt);
-
-        m_simulator->synthesizer().setAudioParameters(audioParams);
-        fineControlInUse = true;
-
-        m_infoCluster->setLogMessage("[Z] - Set volume to " + std::to_string(audioParams.volume));
-    }
-    else if (m_engine.IsKeyDown(ysKey::Code::X)) {
-        const double rate = fineControlMode
-            ? 0.001
-            : 0.01;
-
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.convolution = clamp(audioParams.convolution + mouseWheelDelta * rate * dt);
-
-        m_simulator->synthesizer().setAudioParameters(audioParams);
-        fineControlInUse = true;
-
-        m_infoCluster->setLogMessage("[X] - Set convolution level to " + std::to_string(audioParams.convolution));
-    }
-    else if (m_engine.IsKeyDown(ysKey::Code::C)) {
-        const double rate = fineControlMode
-            ? 0.00001
-            : 0.001;
-
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.dF_F_mix = clamp(audioParams.dF_F_mix + mouseWheelDelta * rate * dt);
+        Audio audioParams = m_simulator->synthesizer().getAudioParameters();
+        float &value = audioParams.*(audioKey->parameter);
+        value = static_cast<float>(clamp(value + mouseWheelDelta * rate * dt, 0.0, audioKey->max));
 
         m_simulator->synthesizer().setAudioParameters(audioParams);
         fineControlInUse = true;
 
-        m_infoCluster->setLogMessage("[C] - Set high freq. gain to " + std::to_string(audioParams.dF_F_mix));
-    }
-    else if (m_engine.IsKeyDown(ysKey::Code::V)) {
-        const double rate = fineControlMode
-            ? 0.001
-            : 0.01;
-
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.airNoise = clamp(audioParams.airNoise + mouseWheelDelta * rate * dt);
-
-        m_simulator->synthesizer().setAudioParameters(audioParams);
-        fineControlInUse = true;
-
-        m_infoCluster->setLogMessage("[V] - Set low freq. noise to " + std::to_string(audioParams.airNoise));
-    }
-    else if (m_engine.IsKeyDown(ysKey::Code::B)) {
-        const double rate = fineControlMode
-            ? 0.001
-            : 0.01;
-
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.inputSampleNoise = clamp(audioParams.inputSampleNoise + mouseWheelDelta * rate * dt);
-
-        m_simulator->synthesizer().setAudioParameters(audioParams);
-        fineControlInUse = true;
-
-        m_infoCluster->setLogMessage("[B] - Set high freq. noise to " + std::to_string(audioParams.inputSampleNoise));
+        m_infoCluster->setLogMessage(audioKey->message + std::to_string(value));
     }
     else if (m_engine.IsKeyDown(ysKey::Code::N)) {
         const double rate = fineControlMode

@@ -39,6 +39,8 @@ class PistonEngineSimulator : public Simulator {
 
         void placeAndInitialize();
         void initializeDelayFilters();
+        void initializeSound();
+        double exhaustGain(int cylinder) const;  // a cylinder's exhaust pressure (Pa) to the synthesizer's input
         void placeCylinder(int i);
 
     protected:
@@ -54,6 +56,10 @@ class PistonEngineSimulator : public Simulator {
         std::vector<DelayFilter> m_delayFilters;      // one per cylinder: its exhaust pulse's travel time
         std::vector<double> m_exhaustSamples;         // this step's, one per exhaust system
         std::vector<TurboControls> m_turboControls;   // this step's, one per turbocharger
+        double m_airDrawn;                            // this step's, into the intakes (mol)
+
+        double m_lastGasPressure;   // summed over the cylinders, Pa (negative: not known yet)
+        double m_lastAirFlow;       // into the intakes, mol/s
 
         int m_fluidSimulationSteps;
 };

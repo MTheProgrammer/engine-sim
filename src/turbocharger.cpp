@@ -327,5 +327,6 @@ TurboControls Turbocharger::getControls() const {
     controls.flutter = static_cast<float>(v * m_params.flutterVolume * m_flutter);
     controls.flutterRate = static_cast<float>(kFlutterRateLight - (kFlutterRateLight - kFlutterRateFull) * std::min(m_flutter, 1.0));
     controls.wastegate = m_params.variableGeometry ? 0.0f : static_cast<float>(v * m_params.wastegateVolume * m_wastegate * m_opening * m_energy);
+    controls.bypass = m_params.variableGeometry ? 0.0f : static_cast<float>(m_wastegate);
     return controls;
 }

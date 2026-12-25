@@ -33,6 +33,9 @@ Engine::Engine() {
     m_initialHighFrequencyGain = 0.01;
     m_initialJitter = 0.5;
     m_initialNoise = 1.0;
+    m_initialLeveling = 0.75;
+    m_initialBlockVolume = 1.0;
+    m_initialIntakeVolume = 1.0;
 }
 
 Engine::~Engine() {
@@ -57,6 +60,9 @@ void Engine::initialize(const Parameters &params) {
     m_initialSimulationFrequency = params.initialSimulationFrequency;
     m_initialJitter = params.initialJitter;
     m_initialNoise = params.initialNoise;
+    m_initialLeveling = params.initialLeveling;
+    m_initialBlockVolume = params.initialBlockVolume;
+    m_initialIntakeVolume = params.initialIntakeVolume;
 
     m_crankshafts = std::vector<Crankshaft>(m_crankshaftCount);
     m_cylinderBanks = std::vector<CylinderBank>(m_cylinderBankCount);

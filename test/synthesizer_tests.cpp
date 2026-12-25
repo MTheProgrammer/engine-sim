@@ -221,3 +221,120 @@ TEST(SynthesizerTests, NoInputChannels) {
     synth.endAudioRenderingThread();
     synth.destroy();
 }
+
+namespace {
+
+// The settled level of a tone at `amplitude`, for an exhaust whose full load is a peak of 10000.
+double levelOf(double amplitude, float leveling, int turbo = -1, float bypass = 0.0f, float muffling = 1.0f) {
+    Synthesizer::Parameters params = standardParameters(1);
+    params.turboCount = 1;
+    params.initialAudioParameters.levelerMaxGain = 1000.0f;
+    params.initialAudioParameters.levelerMinGain = 1.0E-5f;
+    params.initialAudioParameters.levelerTarget = 10000.0f;
+    params.initialAudioParameters.leveling = leveling;
+    params.initialAudioParameters.turboMuffling = muffling;
+
+    Synthesizer synth;
+    synth.initialize(params);
+    setIdentityImpulseResponses(synth, 1);
+    synth.setExhaust(0, 10000.0, turbo, 1.0);
+
+    TurboControls controls;
+    controls.bypass = bypass;
+    for (int i = 0; i < 20000; ++i) {
+        const double v = amplitude * std::sin(2 * 3.14159265358979 * 100.0 * i / kInputRate);
+        synth.writeInput(&v, &controls);
+        if (i % 1000 == 999) synth.endInputBlock();
+        if (i % 1000 == 999) while (synth.pendingInputSamples() > 0) {
+            synth.renderAudio();
+            synth.endInputBlock();
+            int16_t block[4096];
+            while (synth.readAudioOutput(4096, block) > 0) { /* kept short: only the end is measured */ }
+        }
+    }
+    // The last stretch, on its own.
+    std::vector<int16_t> output;
+    for (int i = 0; i < 2000; ++i) {
+        const double v = amplitude * std::sin(2 * 3.14159265358979 * 100.0 * i / kInputRate);
+        synth.writeInput(&v, &controls);
+    }
+    output = renderAll(synth);
+    synth.destroy();
+    return rms(output);
+}
+
+// EngineNoise's level for a pulse train of `knock` or `induction` at 50 Hz.
+EngineNoise::Output noiseLevel(float knock, float induction, float airFlow) {
+    EngineNoise noise;
+    double block = 0, intake = 0;
+    for (int i = 0; i < 44100; ++i) {
+        EngineNoiseInput input;
+        const bool pulse = i % 882 < 20;
+        input.knock = pulse ? knock : 0.0f;
+        input.induction = pulse ? induction : 0.0f;
+        input.airFlow = airFlow;
+        const EngineNoise::Output o = noise.render(input);
+        block += double(o.block) * o.block;
+        intake += double(o.intake) * o.intake;
+    }
+    EngineNoise::Output level;
+    level.block = static_cast<float>(std::sqrt(block / 44100));
+    level.intake = static_cast<float>(std::sqrt(intake / 44100));
+    return level;
+}
+
+}  // namespace
+
+TEST(SynthesizerTests, LevelingKeepsAsMuchDynamicsAsItIsToldTo) {
+    // A hundredth of full load: as loud when fully leveled, a hundredth when not, and a tenth halfway.
+    EXPECT_NEAR(levelOf(100.0, 1.0f) / levelOf(10000.0, 1.0f), 1.0, 0.05);
+    EXPECT_NEAR(levelOf(100.0, 0.5f) / levelOf(10000.0, 0.5f), 0.1, 0.01);
+    EXPECT_NEAR(levelOf(100.0, 0.0f) / levelOf(10000.0, 0.0f), 0.01, 0.002);
+}
+
+TEST(SynthesizerTests, TurbineMufflesTheExhaustAndTheWastegateLetsItPast) {
+    const double open = levelOf(5000.0, 0.0f);
+    const double turbine = levelOf(5000.0, 0.0f, 0);
+    const double wastegate = levelOf(5000.0, 0.0f, 0, 1.0f);
+    EXPECT_LT(turbine, 0.8 * open);
+    EXPECT_GT(wastegate, 1.1 * turbine);
+    EXPECT_LT(wastegate, open);
+    EXPECT_NEAR(levelOf(5000.0, 0.0f, 0, 0.0f, 0.0f), open, 0.01 * open);
+}
+
+TEST(SynthesizerTests, EngineNoiseFollowsItsInputs) {
+    EXPECT_EQ(noiseLevel(0, 0, 0).block, 0.0f);
+    EXPECT_EQ(noiseLevel(0, 0, 0).intake, 0.0f);
+
+    // Louder with a harder knock, but compressed; each input only in its own output.
+    const float soft = noiseLevel(10, 0, 0).block, hard = noiseLevel(100, 0, 0).block;
+    EXPECT_GT(hard, 2 * soft);
+    EXPECT_LT(hard, 10 * soft);
+    EXPECT_EQ(noiseLevel(100, 0, 0).intake, 0.0f);
+    EXPECT_EQ(noiseLevel(0, 1, 1).block, 0.0f);
+    EXPECT_GT(noiseLevel(0, 1, 0).intake, noiseLevel(0, 0.1f, 0).intake);
+    EXPECT_GT(noiseLevel(0, 0, 5).intake, noiseLevel(0, 0, 1).intake);
+}
+
+TEST(SynthesizerTests, EngineNoiseHasItsOwnVolumes) {
+    // With a silent exhaust, the engine is heard by its noise, and not at all with its volumes at zero.
+    for (const float volume : { 0.0f, 1.0f }) {
+        Synthesizer::Parameters params = standardParameters(1);
+        params.initialAudioParameters.blockVolume = volume;
+        params.initialAudioParameters.intakeVolume = volume;
+        Synthesizer synth;
+        synth.initialize(params);
+        setIdentityImpulseResponses(synth, 1);
+        for (int i = 0; i < 3000; ++i) {
+            const double exhaust = 0;
+            EngineNoiseInput noise;
+            noise.knock = (i % 200 < 5) ? 50.0f : 0.0f;
+            noise.airFlow = 5.0f;
+            synth.writeInput(&exhaust, nullptr, &noise);
+        }
+        const double level = rms(renderAll(synth));
+        if (volume == 0) EXPECT_EQ(level, 0.0);
+        else EXPECT_GT(level, 50.0);
+        synth.destroy();
+    }
+}

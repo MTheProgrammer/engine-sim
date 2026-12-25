@@ -135,6 +135,9 @@ private node _engine => __engine_sim__engine {
     input hf_gain [float];
     input jitter [float];
     input noise [float];
+    input leveling [float];
+    input block_volume [float];
+    input intake_volume [float];
 
     alias output __out [engine_channel];
 }
@@ -159,6 +162,9 @@ public node engine {
     input hf_gain: 0.01;
     input jitter: 0.5;
     input noise: 1.0;
+    input leveling: 0.75;                       // 1: the exhaust as loud at idle as at full load, 0: as simulated
+    input block_volume: 1.0;                    // combustion noise (a diesel's clatter)
+    input intake_volume: 1.0;
 
     alias output __out [_engine]:
         _engine(
@@ -177,7 +183,10 @@ public node engine {
             simulation_frequency: simulation_frequency,
             hf_gain: hf_gain,
             jitter: jitter,
-            noise: noise
+            noise: noise,
+            leveling: leveling,
+            block_volume: block_volume,
+            intake_volume: intake_volume
         );
 }
 
@@ -612,6 +621,7 @@ public node turbocharger_parameters {
     input intercooler_effectiveness: 0.0;       // 0: no intercooler, 1: the charge back to ambient temperature
     input back_pressure_ratio: 0.8;             // exhaust back pressure per unit of boost, on reaching max_boost
     input charge_volume: 4.0 * units.L;         // pipes and intercooler, compressor to throttle
+    input exhaust_muffling: 1.0;                // how much of the exhaust's sound the turbine takes (0: none)
     input volume: 1.0;
     input whine_volume: 1.0;
     input whoosh_volume: 1.0;
@@ -634,6 +644,7 @@ private node _turbocharger => __engine_sim__turbocharger {
     input intercooler_effectiveness [float];
     input back_pressure_ratio [float];
     input charge_volume [float];
+    input exhaust_muffling [float];
     input volume [float];
     input whine_volume [float];
     input whoosh_volume [float];
@@ -657,6 +668,7 @@ public node turbocharger {
     input intercooler_effectiveness: parameters.intercooler_effectiveness;
     input back_pressure_ratio: parameters.back_pressure_ratio;
     input charge_volume: parameters.charge_volume;
+    input exhaust_muffling: parameters.exhaust_muffling;
     input volume: parameters.volume;
     input whine_volume: parameters.whine_volume;
     input whoosh_volume: parameters.whoosh_volume;
@@ -678,6 +690,7 @@ public node turbocharger {
             intercooler_effectiveness: intercooler_effectiveness,
             back_pressure_ratio: back_pressure_ratio,
             charge_volume: charge_volume,
+            exhaust_muffling: exhaust_muffling,
             volume: volume,
             whine_volume: whine_volume,
             whoosh_volume: whoosh_volume,
@@ -705,6 +718,7 @@ public node no_turbocharger {
             intercooler_effectiveness: parameters.intercooler_effectiveness,
             back_pressure_ratio: parameters.back_pressure_ratio,
             charge_volume: parameters.charge_volume,
+            exhaust_muffling: parameters.exhaust_muffling,
             volume: parameters.volume,
             whine_volume: parameters.whine_volume,
             whoosh_volume: parameters.whoosh_volume,

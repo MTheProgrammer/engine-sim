@@ -141,6 +141,16 @@ TEST(HeadlessTests, TurbochargedPullMakesBoostAndTorque) {
     EXPECT_NEAR(turbo.at(6.0).torque, 431.0, 60.0);
 }
 
+TEST(HeadlessTests, IdleIsQuieterThanFullLoadAndNothingClips) {
+    const Result r = run("engines/atg-video-2/03_2jz.mr", "pull");
+    const double idle = r.rms(1.0, 2.0), full = r.rms(7.0, 7.9);
+    EXPECT_GT(idle, 300.0);
+    EXPECT_LT(idle, 0.5 * full);
+    const auto clipped = std::count_if(r.audio.begin(), r.audio.end(),
+        [](int16_t s) { return s == INT16_MAX || s == INT16_MIN; });
+    EXPECT_LT(double(clipped), 0.0005 * double(r.audio.size()));
+}
+
 TEST(HeadlessTests, DieselStartsIdlesAndIsGoverned) {
     const Result r = run("engines/diesel/03_vw_passat_19_tdi_afn.mr", "free");
     ASSERT_FALSE(r.samples.empty());

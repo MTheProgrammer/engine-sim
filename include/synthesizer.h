@@ -10,6 +10,7 @@
 #include "butterworth_low_pass_filter.h"
 #include "turbo_sound.h"
 #include "random.h"
+#include "engine_noise.h"
 
 #include <cinttypes>
 #include <thread>
@@ -35,6 +36,10 @@ class Synthesizer {
             float levelerTarget = 30000.0f;
             float levelerMaxGain = 1.9f;
             float levelerMinGain = 0.00001f;
+            float leveling = 0.75f;      // 1: the exhaust is as loud at idle as at full load, 0: as simulated
+            float turboMuffling = 1.0f;  // of what a turbine takes from its exhaust's sound (setExhaust)
+            float blockVolume = 1.0f;    // combustion noise
+            float intakeVolume = 1.0f;
             // The input low-pass (was a hard-coded 1900 Hz): what passes of the simulated exhaust
             // signal before the impulse response. Applied by writeInput, at most 0.4 x the input sample rate.
             float inputLowPassCutoff = 1900.0f;
@@ -60,6 +65,10 @@ class Synthesizer {
             unsigned int samples,
             float volume,
             int index);
+        // The exhaust on an input channel: the peak of its input at full load (what the leveling is measured against;
+        // 0: not known), the turbocharger it drives (-1: none) and how much of its sound that takes (1: a usual one).
+        void setExhaust(int index, double fullLoadPeak, int turbo = -1, double muffling = 0);
+        void initializeEngineNoise(const EngineNoise::Parameters &params);
         void initializeTurbo(int index, double whineFrequency);
         // Seeds the air noise. Not while the audio thread runs.
         void setNoiseSeed(uint32_t seed) { m_noise.setSeed(seed); }
@@ -70,8 +79,11 @@ class Synthesizer {
         int readAudioOutput(int samples, int16_t *buffer);
 
         // One simulation step: a sample per input channel, and the controls of each turbocharger (turboCount of
-        // them; may be null when there are none).
-        void writeInput(const double *exhaust, const TurboControls *turbos = nullptr);
+        // them; may be null when there are none). Without `noise` the engine is heard by its exhaust only.
+        void writeInput(
+            const double *exhaust,
+            const TurboControls *turbos = nullptr,
+            const EngineNoiseInput *noise = nullptr);
         void endInputBlock();
 
         void waitProcessed();
@@ -107,8 +119,14 @@ class Synthesizer {
             ButterworthLowPassFilter<float> airNoiseLowPass;
             LowPassFilter inputDcFilter;
             ButterworthLowPassFilter<double> antialiasing;
+            TurboSound::Biquad turbine;
+            int turbo = -1;
+            float muffling = 0;
+            float fullLoadPeak = 0;
+            float responseGain = 1;  // of the impulse response, for the exhaust's band
         };
 
+        void updateLeveler();
         void audioRenderingThread();
         int16_t renderSample(int inputOffset);
         double inputDistance(double s1, double s0) const;
@@ -123,6 +141,8 @@ class Synthesizer {
         std::vector<Channel<double, float>> m_inputChannels;
         std::vector<Channel<TurboControls, TurboControls>> m_turboChannels;  // resampled like the inputs, unfiltered
         std::vector<TurboSound> m_turboSounds;
+        Channel<EngineNoiseInput, EngineNoiseInput> m_noiseChannel;
+        EngineNoise m_engineNoise;
         std::vector<ProcessingFilters> m_filters;
         AudioParameters m_audioParameters;   // under m_lock0 (setAudioParameters)
         AudioParameters m_renderParameters;  // the render thread's copy, taken under m_lock0

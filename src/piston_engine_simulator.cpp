@@ -7,9 +7,20 @@
 #include <assert.h>
 #include <algorithm>
 
+namespace {
+    // Exhaust gauge pressure (Pa) to the synthesizer's input.
+    constexpr double PressureToSample = 1600;
+
+    // The peak of an exhaust pulse at full load (Pa, gauge), typically.
+    constexpr double FullLoadExhaustPressure = 3.0E4;
+}
+
 PistonEngineSimulator::PistonEngineSimulator() {
     m_derivativeFilter.m_dt = 1.0;
     m_fluidSimulationSteps = 8;
+    m_airDrawn = 0;
+    m_lastGasPressure = -1;
+    m_lastAirFlow = 0;
 }
 
 PistonEngineSimulator::~PistonEngineSimulator() {
@@ -161,6 +172,61 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
 
     placeAndInitialize();
     initializeSynthesizer();
+    initializeSound();
+}
+
+// What the synthesizer needs to know of the engine: its size, its pipes, and how loud its exhaust gets.
+void PistonEngineSimulator::initializeSound() {
+    const int cylinderCount = m_engine->getCylinderCount();
+
+    m_engine->calculateDisplacement();
+    double intakeLength = 0;
+    for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
+        intakeLength += m_engine->getIntake(i)->getRunnerLength() / m_engine->getIntakeCount();
+    }
+
+    EngineNoise::Parameters noise;
+    noise.cylinderVolume = m_engine->getDisplacement() / cylinderCount;
+    noise.displacement = m_engine->getDisplacement();
+    noise.intakeLength = intakeLength;
+    synthesizer().initializeEngineNoise(noise);
+
+    for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
+        ExhaustSystem *exhaust = m_engine->getExhaustSystem(i);
+        double loudest = 0;
+        for (int j = 0; j < cylinderCount; ++j) {
+            Piston *piston = m_engine->getPiston(j);
+            if (m_engine->getHead(piston->getCylinderBank()->getIndex())->getExhaustSystem(piston->getCylinderIndex())
+                == exhaust)
+            {
+                loudest = std::max(loudest, exhaustGain(j));
+            }
+        }
+
+        const Turbocharger *turbo = exhaust->getTurbocharger();
+        synthesizer().setExhaust(
+            i,
+            FullLoadExhaustPressure * loudest,
+            (turbo != nullptr) ? turbo->getIndex() : -1,
+            (turbo != nullptr) ? turbo->getParameters().exhaustMuffling : 0.0);
+    }
+
+    Synthesizer::AudioParameters audio = synthesizer().getAudioParameters();
+    audio.leveling = static_cast<float>(m_engine->getInitialLeveling());
+    audio.blockVolume = static_cast<float>(m_engine->getInitialBlockVolume());
+    audio.intakeVolume = static_cast<float>(m_engine->getInitialIntakeVolume());
+    synthesizer().setAudioParameters(audio);
+}
+
+double PistonEngineSimulator::exhaustGain(int cylinder) const {
+    const Piston *piston = m_engine->getPiston(cylinder);
+    CylinderHead *head = m_engine->getHead(piston->getCylinderBank()->getIndex());
+    const ExhaustSystem *exhaust = head->getExhaustSystem(piston->getCylinderIndex());
+    const double length = head->getHeaderPrimaryLength(piston->getCylinderIndex()) + exhaust->getLength();
+    return PressureToSample
+        * head->getSoundAttenuation(piston->getCylinderIndex())
+        * exhaust->getAudioVolume()
+        / (m_engine->getCylinderCount() * length * length);
 }
 
 double PistonEngineSimulator::getAverageOutputSignal() const {
@@ -313,6 +379,7 @@ void PistonEngineSimulator::simulateStep_() {
         for (int j = 0; j < intakeCount; ++j) {
             m_engine->getIntake(j)->process(fluidTimestep);
             m_engine->getIntake(j)->m_flowRate += m_engine->getIntake(j)->m_flow;
+            m_airDrawn += m_engine->getIntake(j)->m_flow;
         }
 
         for (int j = 0; j < cylinderCount; ++j) {
@@ -374,9 +441,7 @@ void PistonEngineSimulator::writeToSynthesizer() {
 
     // The exhaust is silent with the crank still and at full level from this speed (rad/s) up.
     constexpr double FullSoundSpeed = 40.0;
-    // Exhaust gauge pressure (Pa) to the synthesizer's input, and the weight of the dynamic pressure of the flow
-    // along the pipe, in each direction, beside the static pressure.
-    constexpr double PressureToSample = 1600;
+    // The weight of the dynamic pressure of the flow along the pipe, in each direction, beside the static pressure.
     constexpr double DynamicPressureWeight = 0.1;
 
     const double attenuation = std::min(std::abs(filteredEngineSpeed()), FullSoundSpeed) / FullSoundSpeed;
@@ -391,12 +456,8 @@ void PistonEngineSimulator::writeToSynthesizer() {
         ExhaustSystem *exhaust = head->getExhaustSystem(piston->getCylinderIndex());
         CombustionChamber *chamber = m_engine->getChamber(i);
 
-        const double exhaustLength =
-            head->getHeaderPrimaryLength(piston->getCylinderIndex())
-            + exhaust->getLength();
-
         double exhaustFlow =
-            attenuation_3 * PressureToSample * (
+            attenuation_3 * (
                 1.0 * (chamber->m_exhaustRunnerAndPrimary.pressure() - units::pressure(1.0, units::atm))
                 + DynamicPressureWeight * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(1.0, 0.0)
                 + DynamicPressureWeight * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(-1.0, 0.0));
@@ -404,16 +465,43 @@ void PistonEngineSimulator::writeToSynthesizer() {
         const double delayedExhaustPulse =
             m_delayFilters[i].fast_f(exhaustFlow);
 
-        ExhaustSystem *exhaustSystem = head->getExhaustSystem(piston->getCylinderIndex());
-        m_exhaustSamples[exhaustSystem->getIndex()] +=
-            head->getSoundAttenuation(piston->getCylinderIndex())
-            * (exhaustSystem->getAudioVolume() * delayedExhaustPulse / cylinderCount)
-            * (1 / (exhaustLength * exhaustLength));
+        m_exhaustSamples[exhaust->getIndex()] +=
+            exhaustGain(i) * delayedExhaustPulse;
     }
 
     for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
         m_turboControls[static_cast<size_t>(i)] = m_engine->getTurbocharger(i)->getControls();
     }
 
-    synthesizer().writeInput(m_exhaustSamples.data(), m_turboControls.data());
+    // The engine's own noise. With a turbocharger the mouth of the intake is the compressor's.
+    double gasPressure = 0;
+    for (int i = 0; i < cylinderCount; ++i) {
+        gasPressure += m_engine->getChamber(i)->m_system.pressure();
+    }
+
+    double airFlow = m_airDrawn / timestep;
+    m_airDrawn = 0;
+    double turboFlow = 0;
+    bool boosted = false;
+    for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
+        const Turbocharger *turbo = m_engine->getTurbocharger(i);
+        if (turbo->boostsIntake()) {
+            turboFlow += turbo->getAirFlow();
+            boosted = true;
+        }
+    }
+    if (boosted) airFlow = turboFlow;
+
+    EngineNoiseInput noise;
+    if (m_lastGasPressure >= 0) {
+        constexpr double BarPerMillisecond = units::bar / (1.0E-3 * units::sec);
+        constexpr double PerMillisecond = 1.0 / (1.0E-3 * units::sec);
+        noise.knock = static_cast<float>((gasPressure - m_lastGasPressure) / timestep / BarPerMillisecond);
+        noise.induction = static_cast<float>((airFlow - m_lastAirFlow) / timestep / PerMillisecond);
+        noise.airFlow = static_cast<float>(airFlow);
+    }
+    m_lastGasPressure = gasPressure;
+    m_lastAirFlow = airFlow;
+
+    synthesizer().writeInput(m_exhaustSamples.data(), m_turboControls.data(), &noise);
 }

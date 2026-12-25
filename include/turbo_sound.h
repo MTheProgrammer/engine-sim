@@ -13,6 +13,7 @@ struct TurboControls {
     float flutter = 0;      // amplitude
     float flutterRate = 0;  // Hz
     float wastegate = 0;    // amplitude
+    float bypass = 0;       // 0..1, the wastegate's opening: exhaust that passes the turbine by, not muffled by it
 
     static TurboControls lerp(const TurboControls &a, const TurboControls &b, float f) {
         TurboControls c;
@@ -23,6 +24,7 @@ struct TurboControls {
         c.flutter = a.flutter + (b.flutter - a.flutter) * f;
         c.flutterRate = a.flutterRate + (b.flutterRate - a.flutterRate) * f;
         c.wastegate = a.wastegate + (b.wastegate - a.wastegate) * f;
+        c.bypass = a.bypass + (b.bypass - a.bypass) * f;
         return c;
     }
 };
