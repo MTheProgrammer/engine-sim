@@ -37,8 +37,9 @@ namespace {
     // A wide-open wastegate lets this much of the exhaust's sound past the turbine.
     constexpr float kWastegateShare = 0.6f;
 
-    // The leveler's peak decays in this time (s): over some engine cycles, not within one.
-    constexpr float kLevelerRelease = 0.25f;
+    // The leveler's peak decays in this time (s): slowly enough to hold from one exhaust pulse to the next, fast
+    // enough that the engine isn't left silent when the throttle shuts after full load.
+    constexpr float kLevelerRelease = 0.08f;
 
     // Above this share of full scale the output bends towards it instead of clipping.
     constexpr float kLimiterKnee = 0.8f;
