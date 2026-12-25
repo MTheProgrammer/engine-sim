@@ -215,7 +215,7 @@ double Run::fullLoadTorque(double rpm) {
         sum += units::convert(m_simulator->getFilteredDynoTorque(), units::Nm);
         ++count;
     });
-    m_audio.clear();
+    for (std::vector<int16_t> *audio : { &m_audio, &m_exhaustAudio, &m_intakeAudio, &m_engineAudio }) audio->clear();
     return (count > 0) ? sum / count : 0;
 }
 

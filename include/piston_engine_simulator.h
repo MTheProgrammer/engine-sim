@@ -36,6 +36,11 @@ class PistonEngineSimulator : public Simulator {
         // starts with what its script says (pipe_tuning of exhaust_system).
         void setPipeTuning(bool tuned);
 
+        // The pressure that the waves in an exhaust system's pipes travel at, over about 0.1 s.
+        double getMeanExhaustPressure(int exhaustSystem) const {
+            return m_pipes[static_cast<size_t>(exhaustSystem)].meanPressure;
+        }
+
         DerivativeFilter m_derivativeFilter;
 
     protected:
@@ -85,6 +90,7 @@ class PistonEngineSimulator : public Simulator {
         struct Impacts {
             double intakeLift = 0, exhaustLift = 0;  // the last step's
             double sideForce = 0;                    // likewise, of the gas on the piston
+            int side = 0;                            // of the cylinder the piston is on: 1, -1 or not known yet
         };
         std::vector<Impacts> m_impacts;  // one per cylinder
         Random m_impactNoise;
