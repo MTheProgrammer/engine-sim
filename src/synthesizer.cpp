@@ -34,6 +34,10 @@ namespace {
     constexpr float kTurbineGain = 0.6f;
     constexpr float kTurbineLowPass = 600.0f;
 
+    // The pipes' waves beside the exhaust through its impulse response, and the highest frequency (Hz) of them kept.
+    constexpr float kPipeShare = 0.5f;
+    constexpr float kPipeLowPass = 5000.0f;
+
     // A wide-open wastegate lets this much of the exhaust's sound past the turbine.
     constexpr float kWastegateShare = 0.6f;
 
@@ -99,6 +103,12 @@ void Synthesizer::initialize(const Parameters &p) {
         channel.data.initialize(inputBufferSize);
     }
 
+    m_pipeChannels = std::vector<Channel<double, float>>(static_cast<size_t>(p.inputChannelCount));
+    for (Channel<double, float> &channel : m_pipeChannels) {
+        channel.transferBuffer.resize(inputBufferSize);
+        channel.data.initialize(inputBufferSize);
+    }
+
     const size_t turboCount = static_cast<size_t>(p.turboCount);
     m_turboChannels = std::vector<Channel<TurboControls, TurboControls>>(turboCount);
     for (Channel<TurboControls, TurboControls> &channel : m_turboChannels) {
@@ -134,6 +144,9 @@ void Synthesizer::initialize(const Parameters &p) {
 
         filters.antialiasing.setCutoffFrequency(m_audioParameters.inputLowPassCutoff, m_audioSampleRate);
         filters.turbine.lowPass(kTurbineLowPass, 0.6f, m_audioSampleRate);
+        filters.pipeTurbine.lowPass(kTurbineLowPass, 0.6f, m_audioSampleRate);
+        filters.pipeAntialiasing.setCutoffFrequency(
+            std::min(kPipeLowPass, 0.4f * m_inputSampleRate), m_audioSampleRate);
     }
     m_inputLowPassTarget = m_audioParameters.inputLowPassCutoff;
     m_inputLowPassApplied = m_audioParameters.inputLowPassCutoff;
@@ -242,6 +255,7 @@ void Synthesizer::destroy() {
     }
 
     m_inputChannels.clear();
+    m_pipeChannels.clear();
     m_turboChannels.clear();
     m_turboSounds.clear();
     m_filters.clear();
@@ -288,7 +302,8 @@ void Synthesizer::resampleInput(size_t writeIndex, double distance, T_Write &&wr
 void Synthesizer::writeInput(
     const double *exhaust,
     const TurboControls *turbos,
-    const EngineNoiseInput *noise)
+    const EngineNoiseInput *noise,
+    const double *pipes)
 {
     // A new input low-pass cutoff (setAudioParameters) is applied here, on the thread that runs the filter.
     const float lowPass =
@@ -315,6 +330,17 @@ void Synthesizer::writeInput(
         resampleInput(channel.data.writeIndex(), distance, [&](double f) {
             const double sample = last * (1 - f) + next * f;
             channel.data.write(static_cast<float>(antialiasing.fast_f(static_cast<float>(sample))));
+        });
+
+        channel.lastInput = next;
+    }
+
+    for (size_t i = 0; i < m_pipeChannels.size(); ++i) {
+        Channel<double, float> &channel = m_pipeChannels[i];
+        ButterworthLowPassFilter<double> &antialiasing = m_filters[i].pipeAntialiasing;
+        const double last = channel.lastInput, next = (pipes != nullptr) ? pipes[i] : 0.0;
+        resampleInput(channel.data.writeIndex(), distance, [&](double f) {
+            channel.data.write(static_cast<float>(antialiasing.fast_f(last * (1 - f) + next * f)));
         });
 
         channel.lastInput = next;
@@ -353,6 +379,9 @@ void Synthesizer::endInputBlock() {
         channel.data.removeBeginning(read);
     }
     for (Channel<TurboControls, TurboControls> &channel : m_turboChannels) {
+        channel.data.removeBeginning(read);
+    }
+    for (Channel<double, float> &channel : m_pipeChannels) {
         channel.data.removeBeginning(read);
     }
     m_noiseChannel.data.removeBeginning(read);
@@ -397,6 +426,9 @@ void Synthesizer::renderAudio() {
         channel.data.read(count, channel.transferBuffer.data());
     }
     for (Channel<TurboControls, TurboControls> &channel : m_turboChannels) {
+        channel.data.read(count, channel.transferBuffer.data());
+    }
+    for (Channel<double, float> &channel : m_pipeChannels) {
         channel.data.read(count, channel.transferBuffer.data());
     }
     m_noiseChannel.data.read(count, m_noiseChannel.transferBuffer.data());
@@ -464,11 +496,13 @@ int16_t Synthesizer::renderSample(int inputOffset) {
         ProcessingFilters &filters = m_filters[i];
 
         float f_in = filters.jitterFilter.fast_f(m_inputChannels[i].transferBuffer[offset]);
+        float pipe = m_pipeChannels[i].transferBuffer[offset];
         if (filters.turbo >= 0) {
             const float bypass = m_turboChannels[static_cast<size_t>(filters.turbo)].transferBuffer[offset].bypass;
             const float muffling = filters.muffling * m_renderParameters.turboMuffling
                 * (1.0f - kWastegateShare * bypass);
             f_in += muffling * (kTurbineGain * filters.turbine.f(f_in) - f_in);
+            pipe += muffling * (kTurbineGain * filters.pipeTurbine.f(pipe) - pipe);
         }
 
         const float f_dc = filters.inputDcFilter.fast_f(f_in);
@@ -492,6 +526,9 @@ int16_t Synthesizer::renderSample(int inputOffset) {
         signal +=
             convAmount * wet
             + (1 - convAmount) * filters.convolution.getAlignedInput();
+
+        // At the level the impulse response gives the exhaust's own.
+        signal += kPipeShare * m_renderParameters.pipeVolume * filters.responseGain * pipe;
     }
 
     signal = m_antialiasing.fast_f(signal);

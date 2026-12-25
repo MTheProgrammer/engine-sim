@@ -37,6 +37,7 @@ namespace es_script {
             addInput("collector_cross_section_area", &m_parameters.collectorCrossSectionArea);
             addInput("outlet_flow_rate", &m_parameters.outletFlowRate);
             addInput("primary_tube_length", &m_parameters.primaryTubeLength);
+            addInput("tailpipe_length", &m_parameters.tailpipeLength);
             addInput("primary_flow_rate", &m_parameters.primaryFlowRate);
             addInput("audio_volume", &m_parameters.audioVolume);
             addInput("velocity_decay", &m_parameters.velocityDecay);

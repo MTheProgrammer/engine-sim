@@ -190,6 +190,7 @@ namespace es_script {
             addInput("leveling", &m_parameters.initialLeveling);
             addInput("block_volume", &m_parameters.initialBlockVolume);
             addInput("intake_volume", &m_parameters.initialIntakeVolume);
+            addInput("pipe_volume", &m_parameters.initialPipeVolume);
 
             ObjectReferenceNode<EngineNode>::registerInputs();
         }

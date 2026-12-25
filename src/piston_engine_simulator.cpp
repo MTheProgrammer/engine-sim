@@ -173,6 +173,7 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
     placeAndInitialize();
     initializeSynthesizer();
     initializeSound();
+    initializePipes();
 }
 
 // What the synthesizer needs to know of the engine: its size, its pipes, and how loud its exhaust gets.
@@ -215,7 +216,38 @@ void PistonEngineSimulator::initializeSound() {
     audio.leveling = static_cast<float>(m_engine->getInitialLeveling());
     audio.blockVolume = static_cast<float>(m_engine->getInitialBlockVolume());
     audio.intakeVolume = static_cast<float>(m_engine->getInitialIntakeVolume());
+    audio.pipeVolume = static_cast<float>(m_engine->getInitialPipeVolume());
     synthesizer().setAudioParameters(audio);
+}
+
+void PistonEngineSimulator::initializePipes() {
+    m_pipes.assign(static_cast<size_t>(m_engine->getExhaustSystemCount()), Pipes());
+    m_pipeSamples.assign(m_pipes.size(), 0.0);
+    for (size_t i = 0; i < m_pipes.size(); ++i) {
+        const ExhaustSystem *exhaust = m_engine->getExhaustSystem(static_cast<int>(i));
+        Pipes &pipes = m_pipes[i];
+
+        // Longer systems than the longest, a volume's equivalent in some scripts, sound no different.
+        constexpr double Shortest = units::distance(0.2, units::m), Longest = units::distance(5.0, units::m);
+        ExhaustPipes::Parameters params;
+        params.tailpipeLength = clamp(exhaust->getTailpipeLength(), Shortest, Longest);
+        params.tailpipeArea = exhaust->getCollectorCrossSectionArea();
+        for (int j = 0; j < m_engine->getCylinderCount(); ++j) {
+            const Piston *piston = m_engine->getPiston(j);
+            CylinderHead *head = m_engine->getHead(piston->getCylinderBank()->getIndex());
+            if (head->getExhaustSystem(piston->getCylinderIndex()) != exhaust) continue;
+
+            pipes.cylinders.push_back(j);
+            pipes.gain = std::max(pipes.gain, exhaustGain(j));
+            params.headerArea = head->getExhaustRunnerCrossSectionArea();
+            params.headerLengths.push_back(clamp(
+                exhaust->getPrimaryTubeLength() + head->getHeaderPrimaryLength(piston->getCylinderIndex()),
+                Shortest, Longest));
+        }
+        pipes.portFlow.assign(pipes.cylinders.size(), 0.0);
+        pipes.waves.initialize(
+            params, static_cast<double>(getSimulationFrequency()), static_cast<uint32_t>(i + 1));
+    }
 }
 
 double PistonEngineSimulator::exhaustGain(int cylinder) const {
@@ -257,7 +289,10 @@ void PistonEngineSimulator::initializeDelayFilters() {
 }
 
 void PistonEngineSimulator::simulationFrequencyChanged() {
-    if (!m_delayFilters.empty() && m_engine != nullptr) initializeDelayFilters();
+    if (!m_delayFilters.empty() && m_engine != nullptr) {
+        initializeDelayFilters();
+        initializePipes();
+    }
 }
 
 void PistonEngineSimulator::placeAndInitialize() {
@@ -431,6 +466,8 @@ void PistonEngineSimulator::destroy() {
     m_delayFilters.clear();
     m_exhaustSamples.clear();
     m_turboControls.clear();
+    m_pipes.clear();
+    m_pipeSamples.clear();
 
     Simulator::destroy();  // the system itself, the synthesizer and the dyno samples
 }
@@ -510,5 +547,19 @@ void PistonEngineSimulator::writeToSynthesizer() {
     }
     m_lastGasPressure = gasPressure;
 
-    synthesizer().writeInput(m_exhaustSamples.data(), m_turboControls.data(), &noise);
+    // The waves in the exhaust pipes, driven by what left the cylinders in this step.
+    for (size_t i = 0; i < m_pipes.size(); ++i) {
+        Pipes &pipes = m_pipes[i];
+        double temperature = 0;
+        for (size_t j = 0; j < pipes.cylinders.size(); ++j) {
+            CombustionChamber *chamber = m_engine->getChamber(pipes.cylinders[j]);
+            const double T = chamber->m_exhaustRunnerAndPrimary.temperature();
+            pipes.portFlow[j] = chamber->getLastTimestepExhaustFlow() / timestep
+                * constants::R * T / units::pressure(1.0, units::atm);
+            temperature += T / static_cast<double>(pipes.cylinders.size());
+        }
+        m_pipeSamples[i] = attenuation_3 * pipes.gain * pipes.waves.step(pipes.portFlow.data(), temperature);
+    }
+
+    synthesizer().writeInput(m_exhaustSamples.data(), m_turboControls.data(), &noise, m_pipeSamples.data());
 }

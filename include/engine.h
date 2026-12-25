@@ -53,6 +53,7 @@ class Engine : public Part {
             double initialLeveling = 0.75;
             double initialBlockVolume = 1.0;
             double initialIntakeVolume = 1.0;
+            double initialPipeVolume = 1.0;
         };
 
     public:
@@ -131,6 +132,7 @@ class Engine : public Part {
         double getInitialLeveling() const { return m_initialLeveling; }
         double getInitialBlockVolume() const { return m_initialBlockVolume; }
         double getInitialIntakeVolume() const { return m_initialIntakeVolume; }
+        double getInitialPipeVolume() const { return m_initialPipeVolume; }
 
         virtual Simulator *createSimulator(Vehicle *vehicle, Transmission *transmission);
 
@@ -167,6 +169,7 @@ class Engine : public Part {
         double m_initialLeveling;
         double m_initialBlockVolume;
         double m_initialIntakeVolume;
+        double m_initialPipeVolume;
 
         mutable std::vector<ExhaustSystem> m_exhaustSystems;
         int m_exhaustSystemCount;

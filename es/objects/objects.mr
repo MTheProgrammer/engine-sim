@@ -138,6 +138,7 @@ private node _engine => __engine_sim__engine {
     input leveling [float];
     input block_volume [float];
     input intake_volume [float];
+    input pipe_volume [float];
 
     alias output __out [engine_channel];
 }
@@ -165,6 +166,7 @@ public node engine {
     input leveling: 0.75;                       // 1: the exhaust as loud at idle as at full load, 0: as simulated
     input block_volume: 1.0;                    // combustion noise (a diesel's clatter)
     input intake_volume: 1.0;
+    input pipe_volume: 1.0;                     // the pressure waves in the exhaust pipes, beside its impulse response
 
     alias output __out [_engine]:
         _engine(
@@ -186,7 +188,8 @@ public node engine {
             noise: noise,
             leveling: leveling,
             block_volume: block_volume,
-            intake_volume: intake_volume
+            intake_volume: intake_volume,
+            pipe_volume: pipe_volume
         );
 }
 
@@ -749,6 +752,7 @@ private node _exhaust_system => __engine_sim__exhaust_system {
     input collector_cross_section_area [float];
     input outlet_flow_rate [float];
     input primary_tube_length [float];
+    input tailpipe_length [float];
     input primary_flow_rate [float];
     input audio_volume [float];
     input velocity_decay [float];
@@ -764,6 +768,7 @@ public node exhaust_system {
     input collector_cross_section_area: parameters.collector_cross_section_area;
     input outlet_flow_rate: parameters.outlet_flow_rate;   
     input primary_tube_length: parameters.primary_tube_length;
+    input tailpipe_length: length;              // from the collector to the open end, as heard
     input primary_flow_rate: parameters.primary_flow_rate;
     input audio_volume: parameters.audio_volume;
     input velocity_decay: parameters.velocity_decay;
@@ -776,6 +781,7 @@ public node exhaust_system {
             collector_cross_section_area: collector_cross_section_area,
             outlet_flow_rate: outlet_flow_rate,
             primary_tube_length: primary_tube_length,
+            tailpipe_length: tailpipe_length,
             primary_flow_rate: primary_flow_rate,
             audio_volume: audio_volume,
             velocity_decay: velocity_decay,

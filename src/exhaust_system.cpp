@@ -9,6 +9,7 @@ ExhaustSystem::ExhaustSystem() {
     m_collectorCrossSectionArea = 0;
     m_length = 0;
     m_primaryTubeLength = 0;
+    m_tailpipeLength = 0;
     m_audioVolume = 0;
     m_velocityDecay = 0;
     m_afterburn = 0;
@@ -55,6 +56,7 @@ void ExhaustSystem::initialize(const Parameters &params) {
     m_impulseResponse = params.impulseResponse;
     m_length = params.length;
     m_primaryTubeLength = params.primaryTubeLength;
+    m_tailpipeLength = (params.tailpipeLength > 0) ? params.tailpipeLength : params.length;
 }
 
 void ExhaustSystem::destroy() {

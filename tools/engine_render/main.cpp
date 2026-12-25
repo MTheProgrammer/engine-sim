@@ -1,7 +1,7 @@
 // Headless renderer: an engine script through the simulator and synthesizer, to a WAV file.
 //
 //   engine_render <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]
-//                 [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V]
+//                 [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V] [--pipe V]
 //
 // The second line's options override the script's sound settings (Synthesizer::AudioParameters).
 //
@@ -28,7 +28,7 @@
 
 int main(int argc, char **argv) {
     const char *usage = "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]\n"
-        "    [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V]\n";
+        "    [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V] [--pipe V]\n";
     if (argc < 3) {
         std::fprintf(stderr, usage, argv[0]);
         return 2;
@@ -41,6 +41,7 @@ int main(int argc, char **argv) {
     const struct { const char *name; float Audio::*parameter; } audioOptions[] = {
         {"--volume", &Audio::volume}, {"--leveling", &Audio::leveling}, {"--muffling", &Audio::turboMuffling},
         {"--block", &Audio::blockVolume}, {"--intake", &Audio::intakeVolume},
+        {"--pipe", &Audio::pipeVolume},
     };
     std::vector<std::pair<float Audio::*, float>> overrides;
     for (int i = 3; i + 1 < argc; i += 2) {

@@ -11,6 +11,9 @@
 >   muffled by its turbine (an open wastegate lets more past), and an idle that is quieter than full load. Each has a
 >   setting in the engine scripts (`block_volume`, `intake_volume` and `leveling` of `engine`, `exhaust_muffling` of
 >   `turbocharger`) and a key in the application (J, K, L, O + scroll).
+> - **Exhaust pipes**: the pressure waves in the headers, collector and tailpipe are simulated for their sound: the
+>   resonances of the pipes, the rhythm of unequal headers, the rasp and hiss under load (`pipe_volume` of `engine`,
+>   `tailpipe_length` of `exhaust_system`; I + scroll).
 > - **The overrun**: with the throttle shut an air valve holds some pressure in the manifold (`overrun_pressure` of
 >   `intake`), charges too thin to burn misfire, and their fuel crackles in hot headers (`afterburn` of
 >   `exhaust_system`; P + scroll).
@@ -85,6 +88,7 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | K + Scroll | Intake sound |
 | L + Scroll | Leveling (1: the exhaust is as loud at idle as at full load) |
 | O + Scroll | Turbo muffling of the exhaust |
+| I + Scroll | Pressure waves in the exhaust pipes |
 | P + Scroll | Crackle on the overrun |
 | N + Scroll | Simulation frequency |
 | M | Increase view layer |

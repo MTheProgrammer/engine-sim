@@ -40,6 +40,7 @@ class Synthesizer {
             float turboMuffling = 1.0f;  // of what a turbine takes from its exhaust's sound (setExhaust)
             float blockVolume = 1.0f;    // combustion noise
             float intakeVolume = 1.0f;
+            float pipeVolume = 1.0f;     // of the exhaust pipes' waves, which the impulse response doesn't filter
             // The input low-pass (was a hard-coded 1900 Hz): what passes of the simulated exhaust
             // signal before the impulse response. Applied by writeInput, at most 0.4 x the input sample rate.
             float inputLowPassCutoff = 1900.0f;
@@ -79,11 +80,13 @@ class Synthesizer {
         int readAudioOutput(int samples, int16_t *buffer);
 
         // One simulation step: a sample per input channel, and the controls of each turbocharger (turboCount of
-        // them; may be null when there are none). Without `noise` the engine is heard by its exhaust only.
+        // them; may be null when there are none). Without `noise` the engine is heard by its exhaust only. `pipes`:
+        // what the open end of each exhaust radiates (ExhaustPipes), one per input channel, in the same units.
         void writeInput(
             const double *exhaust,
             const TurboControls *turbos = nullptr,
-            const EngineNoiseInput *noise = nullptr);
+            const EngineNoiseInput *noise = nullptr,
+            const double *pipes = nullptr);
         void endInputBlock();
 
         void waitProcessed();
@@ -120,6 +123,8 @@ class Synthesizer {
             LowPassFilter inputDcFilter;
             ButterworthLowPassFilter<double> antialiasing;
             TurboSound::Biquad turbine;
+            TurboSound::Biquad pipeTurbine;
+            ButterworthLowPassFilter<double> pipeAntialiasing;
             int turbo = -1;
             float muffling = 0;
             float fullLoadPeak = 0;
@@ -139,6 +144,7 @@ class Synthesizer {
         LevelingFilter m_levelingFilter;                        // the render thread's
         std::atomic<float> m_levelerGain{1.0f};                 // its gain after the last block, for getLevelerGain
         std::vector<Channel<double, float>> m_inputChannels;
+        std::vector<Channel<double, float>> m_pipeChannels;     // as many
         std::vector<Channel<TurboControls, TurboControls>> m_turboChannels;  // resampled like the inputs, unfiltered
         std::vector<TurboSound> m_turboSounds;
         Channel<EngineNoiseInput, EngineNoiseInput> m_noiseChannel;

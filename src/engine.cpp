@@ -36,6 +36,7 @@ Engine::Engine() {
     m_initialLeveling = 0.75;
     m_initialBlockVolume = 1.0;
     m_initialIntakeVolume = 1.0;
+    m_initialPipeVolume = 1.0;
 }
 
 Engine::~Engine() {
@@ -63,6 +64,7 @@ void Engine::initialize(const Parameters &params) {
     m_initialLeveling = params.initialLeveling;
     m_initialBlockVolume = params.initialBlockVolume;
     m_initialIntakeVolume = params.initialIntakeVolume;
+    m_initialPipeVolume = params.initialPipeVolume;
 
     m_crankshafts = std::vector<Crankshaft>(m_crankshaftCount);
     m_cylinderBanks = std::vector<CylinderBank>(m_cylinderBankCount);

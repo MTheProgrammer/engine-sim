@@ -5,6 +5,7 @@
 
 #include "combustion_chamber.h"
 #include "delay_filter.h"
+#include "exhaust_pipes.h"
 #include "derivative_filter.h"
 #include "turbo_sound.h"
 #include "vehicle_drag_constraint.h"
@@ -40,6 +41,7 @@ class PistonEngineSimulator : public Simulator {
         void placeAndInitialize();
         void initializeDelayFilters();
         void initializeSound();
+        void initializePipes();
         double exhaustGain(int cylinder) const;  // a cylinder's exhaust pressure (Pa) to the synthesizer's input
         void placeCylinder(int i);
 
@@ -55,6 +57,15 @@ class PistonEngineSimulator : public Simulator {
 
         std::vector<DelayFilter> m_delayFilters;      // one per cylinder: its exhaust pulse's travel time
         std::vector<double> m_exhaustSamples;         // this step's, one per exhaust system
+
+        struct Pipes {
+            ExhaustPipes waves;
+            std::vector<int> cylinders;     // that this exhaust system serves
+            std::vector<double> portFlow;   // this step's, one per cylinder of these
+            double gain = 0;                // Pa to the synthesizer's input
+        };
+        std::vector<Pipes> m_pipes;                   // one per exhaust system
+        std::vector<double> m_pipeSamples;            // this step's, likewise
         std::vector<TurboControls> m_turboControls;   // this step's, one per turbocharger
         double m_airDrawn;                            // this step's, into the intakes (mol)
 

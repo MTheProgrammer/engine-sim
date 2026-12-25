@@ -815,6 +815,7 @@ void EngineSimApplication::processEngineInput() {
         { ysKey::Code::B, &Audio::inputSampleNoise, 0.01, 0.001, 1.0, "[B] - Set high freq. noise to " },
         { ysKey::Code::J, &Audio::blockVolume, 0.01, 0.001, 4.0, "[J] - Set combustion noise to " },
         { ysKey::Code::K, &Audio::intakeVolume, 0.01, 0.001, 4.0, "[K] - Set intake volume to " },
+        { ysKey::Code::I, &Audio::pipeVolume, 0.01, 0.001, 4.0, "[I] - Set exhaust pipe waves to " },
         { ysKey::Code::L, &Audio::leveling, 0.01, 0.001, 1.0, "[L] - Set leveling to " },
         { ysKey::Code::O, &Audio::turboMuffling, 0.01, 0.001, 1.0, "[O] - Set turbo muffling to " },
     };

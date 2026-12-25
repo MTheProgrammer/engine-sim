@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "../include/exhaust_pipes.h"
 #include "../include/synthesizer.h"
 
 #include <chrono>
@@ -300,6 +301,61 @@ TEST(SynthesizerTests, TurbineMufflesTheExhaustAndTheWastegateLetsItPast) {
     EXPECT_GT(wastegate, 1.1 * turbine);
     EXPECT_LT(wastegate, open);
     EXPECT_NEAR(levelOf(5000.0, 0.0f, 0, 0.0f, 0.0f), open, 0.01 * open);
+}
+
+// The sound of ExhaustPipes for one pulse out of the first port, then silence; or a steady flow out of all of them.
+std::vector<double> pipeSound(ExhaustPipes &pipes, size_t ports, double pulse, double steady, int samples) {
+    std::vector<double> sound, flow(ports, steady);
+    for (int i = 0; i < samples; ++i) {
+        flow[0] = steady + ((i < 20) ? pulse * std::sin(3.14159265 * i / 20) : 0.0);
+        sound.push_back(pipes.step(flow.data(), 800.0));
+    }
+    return sound;
+}
+
+double pipeRms(const std::vector<double> &x, size_t from, size_t to) {
+    double sum = 0;
+    for (size_t i = from; i < to; ++i) sum += x[i] * x[i];
+    return std::sqrt(sum / static_cast<double>(to - from));
+}
+
+TEST(SynthesizerTests, ExhaustPipesCarryAndReflectAPulse) {
+    constexpr double Rate = 10000;
+    ExhaustPipes::Parameters params;
+    params.headerLengths = { 0.6, 0.6 };
+    params.tailpipeLength = 2.0;
+    ExhaustPipes pipes;
+    pipes.initialize(params, Rate, 1);
+
+    // Silent at rest; then nothing before the wave has come 2.6 m at some 500 m/s, then an echo that dies away.
+    EXPECT_EQ(pipeRms(pipeSound(pipes, 2, 0, 0, 1000), 0, 1000), 0.0);
+    const std::vector<double> x = pipeSound(pipes, 2, 0.05, 0, 10000);
+    EXPECT_LT(pipeRms(x, 0, 30), 1E-3 * pipeRms(x, 45, 100));
+    EXPECT_GT(pipeRms(x, 100, 400), 0.02 * pipeRms(x, 45, 100));
+    EXPECT_LT(pipeRms(x, 8000, 10000), 0.01 * pipeRms(x, 45, 100));
+}
+
+TEST(SynthesizerTests, ExhaustPipesHissWithTheFlowAndStayBounded) {
+    ExhaustPipes::Parameters params;
+    params.headerLengths = { 0.6, 0.9, 1.2 };
+    double hiss[2];
+    for (int i = 0; i < 2; ++i) {
+        ExhaustPipes pipes;
+        pipes.initialize(params, 10000, 1);
+        hiss[i] = pipeRms(pipeSound(pipes, 3, 0, (i + 1) * 0.02, 20000), 10000, 20000);
+    }
+    EXPECT_GT(hiss[0], 0.0);
+    EXPECT_GT(hiss[1], 3.0 * hiss[0]);  // much more than in proportion
+
+    // An impossible flow, and pipes shorter than a sample's travel.
+    params.headerLengths = { 0.0, 0.01 };
+    params.tailpipeLength = 0.0;
+    ExhaustPipes pipes;
+    pipes.initialize(params, 10000, 1);
+    for (const double x : pipeSound(pipes, 2, 1E6, 1E3, 20000)) {
+        ASSERT_TRUE(std::isfinite(x));
+        ASSERT_LT(std::fabs(x), 1E7);
+    }
 }
 
 TEST(SynthesizerTests, EngineNoiseFollowsItsInputs) {
