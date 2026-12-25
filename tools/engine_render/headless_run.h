@@ -42,6 +42,10 @@ class Run {
         // time and the key applied during it.
         void play(const std::vector<Key> &keys, const std::function<void(double, const Key &)> &onFrame = nullptr);
 
+        // The torque (Nm) at full throttle with the dynamometer holding this speed: the mean over the engine's cycles
+        // once it has settled.
+        double fullLoadTorque(double rpm);
+
         Engine *engine() const { return m_engine; }
         Simulator *simulator() const { return m_simulator; }
         const std::vector<int16_t> &audio() const { return m_audio; }

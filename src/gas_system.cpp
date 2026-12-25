@@ -3,6 +3,7 @@
 #include "../include/units.h"
 #include "../include/utilities.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cassert>
 
@@ -508,6 +509,19 @@ double GasSystem::flow(const FlowParameters &params) {
     }
 
     return flow * direction;
+}
+
+void GasSystem::transfer(GasSystem *to, double n) {
+    if (n < 0) {
+        to->transfer(this, -n);
+        return;
+    }
+    n = std::min(n, 0.9 * m_state.n_mol);
+    if (n <= 0) return;
+
+    const double energy = kineticEnergyPerMol();
+    to->gainN(n, energy, mix());
+    loseN(n, energy);
 }
 
 double GasSystem::flow(double k_flow, double dt, double P_env, double T_env, const Mix &mix) {

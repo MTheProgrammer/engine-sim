@@ -16,9 +16,8 @@ namespace {
     constexpr double kTailpipeCooling = 0.75;
     constexpr double kTemperatureTime = 0.1;
 
-    // A wave's reflections: at a port (its valve mostly shut), and at the open end, where the highest frequencies
+    // A wave's reflection at the open end, where the highest frequencies
     // leave without turning back. Each passage of a pipe costs a little.
-    constexpr double kPortReflection = 0.85;
     constexpr double kOpenEndReflection = 0.85;
     constexpr double kOpenEndCutoff = 1500.0;
     constexpr double kPassage = 0.96;
@@ -125,7 +124,7 @@ double ExhaustPipes::step(const double *portFlow, double temperature) {
         const double mach = portFlow[i] / (m_params.headerArea * m_soundSpeed);
         const double port = kGamma * kAtmosphere * kStrongestPort * std::tanh(mach / kStrongestPort);
         const double delay = m_params.headerLengths[i] / m_soundSpeed * m_sampleRate;
-        m_arriving[i] = kPassage * m_down[i].step(port + kPortReflection * m_atPort[i], delay, steepening);
+        m_arriving[i] = kPassage * m_down[i].step(port + m_params.portReflection * m_atPort[i], delay, steepening);
         meeting += m_params.headerArea * m_arriving[i];
         totalFlow += portFlow[i];
     }

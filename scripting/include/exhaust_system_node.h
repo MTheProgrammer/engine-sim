@@ -42,6 +42,7 @@ namespace es_script {
             addInput("audio_volume", &m_parameters.audioVolume);
             addInput("velocity_decay", &m_parameters.velocityDecay);
             addInput("afterburn", &m_parameters.afterburn);
+            addInput("pipe_tuning", &m_parameters.pipeTuning);
             addInput("impulse_response", &m_impulseResponse, InputTarget::Type::Object);
             addInput("turbo", &m_turbocharger, InputTarget::Type::Object);
 

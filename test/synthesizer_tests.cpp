@@ -335,6 +335,35 @@ TEST(SynthesizerTests, ExhaustPipesCarryAndReflectAPulse) {
     EXPECT_LT(pipeRms(x, 8000, 10000), 0.01 * pipeRms(x, 45, 100));
 }
 
+TEST(SynthesizerTests, ALongerHeaderReturnsItsWaveLater) {
+    // A pulse down a header comes back from the collector as a suction, after twice the header's length.
+    const auto suctionAt = [](double length) {
+        constexpr double Rate = 20000;
+        ExhaustPipes::Parameters params;
+        params.headerLengths = { length, length, length, length };
+        params.headerArea = 1.0E-3;
+        params.tailpipeArea = 2.0E-3;
+        params.tailpipeLength = 5.0;
+        params.portReflection = 1.0;
+        ExhaustPipes pipes;
+        pipes.initialize(params, Rate, 1);
+        double lowest = 0;
+        int at = 0;
+        for (int i = 0; i < 300; ++i) {
+            const double flow[4] = { (i < 10) ? 0.05 : 0.0, 0, 0, 0 };
+            pipes.step(flow, 800);
+            if (pipes.returning(0) < lowest) {
+                lowest = pipes.returning(0);
+                at = i;
+            }
+        }
+        EXPECT_LT(lowest, -1000.0);
+        return at / Rate;
+    };
+    const double near = suctionAt(0.4), far = suctionAt(1.0);
+    EXPECT_NEAR((far - near) * 0.5 * std::sqrt(1.4 * 287 * 300), 0.6, 0.25);  // the gas is still cold
+}
+
 TEST(SynthesizerTests, ExhaustPipesHissWithTheFlowAndStayBounded) {
     ExhaustPipes::Parameters params;
     params.headerLengths = { 0.6, 0.9, 1.2 };

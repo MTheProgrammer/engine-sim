@@ -32,6 +32,10 @@ class PistonEngineSimulator : public Simulator {
 
         virtual double getAverageOutputSignal() const override;
 
+        // Whether the waves in the exhaust pipes act back on the cylinders, for every exhaust system. A loaded engine
+        // starts with what its script says (pipe_tuning of exhaust_system).
+        void setPipeTuning(bool tuned);
+
         DerivativeFilter m_derivativeFilter;
 
     protected:
@@ -43,6 +47,7 @@ class PistonEngineSimulator : public Simulator {
         void initializeDelayFilters();
         void initializeSound();
         void initializePipes();
+        void updatePipeTuning();
         double exhaustGain(int cylinder) const;  // a cylinder's exhaust pressure (Pa) to the synthesizer's input
         void placeCylinder(int i);
 
@@ -61,6 +66,8 @@ class PistonEngineSimulator : public Simulator {
 
         struct Pipes {
             ExhaustPipes waves;
+            ExhaustPipes tuning;            // those that act on the cylinders, driven by the flow they allow
+            double meanPressure = 0;        // in the collector, over many cycles
             std::vector<int> cylinders;     // that this exhaust system serves
             std::vector<double> portFlow;   // this step's, one per cylinder of these
             double gain = 0;                // Pa to the synthesizer's input

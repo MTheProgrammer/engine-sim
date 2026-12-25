@@ -206,4 +206,17 @@ void Run::play(const std::vector<Key> &keys, const std::function<void(double, co
     }
 }
 
+double Run::fullLoadTorque(double rpm) {
+    constexpr double Settle = 1.5, Measure = 1.0;  // s; a turbocharger spools up in the first
+    double sum = 0;
+    int count = 0;
+    play({{0, 1.0, rpm}, {Settle + Measure, 1.0, rpm}}, [&](double t, const Key &) {
+        if (t < Settle) return;
+        sum += units::convert(m_simulator->getFilteredDynoTorque(), units::Nm);
+        ++count;
+    });
+    m_audio.clear();
+    return (count > 0) ? sum / count : 0;
+}
+
 }  // namespace headless

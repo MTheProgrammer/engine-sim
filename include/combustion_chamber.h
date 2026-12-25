@@ -100,6 +100,20 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         void update(double dt);
         void flow(double dt);
 
+        // Whether the port empties into a pipe that carries waves (true) or into a header that is one volume of gas.
+        // The latter's inertia and pressure are the waves' business then: only the port itself is left of it.
+        void setPipeTuning(bool tuned);
+        bool getPipeTuning() const { return m_pipeTuning; }
+        // What the port meets there.
+        struct PipeState {
+            double wave = 0;                                         // coming back to the port, about ...
+            double meanPressure = units::pressure(1.0, units::atm);  // ... this pressure
+            double soundSpeed = 343.0 * units::m / units::sec;       // of the gas in it
+        };
+        void setPipeState(const PipeState &state) { m_pipe = state; }
+        // What went into the pipe since the last step: the volume (m^3) that makes the same wave there.
+        double takePipeFlow() { const double v = m_pipeFlow; m_pipeFlow = 0; return v; }
+
         double lastEventAfr() const;
 
         double getLastIterationExhaustFlow() const { return m_exhaustFlow; }
@@ -132,11 +146,16 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         double burnFuel(GasSystem *system, double n_fuel);
         double freshCharge() const;
         void updateAfterburn(double dt);
+        void flowIntoPipe(GasSystem *collector, double dt);
 
         double m_lastInjectionMass;
         double m_totalInjectedMass;
         double m_lastEventAfr;
         bool m_injecting;     // a diesel: its events are injections
+
+        bool m_pipeTuning;
+        PipeState m_pipe;
+        double m_pipeFlow;
 
         double m_intakeFlowRate;
         double m_exhaustFlowRate;

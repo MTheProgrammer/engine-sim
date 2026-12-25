@@ -26,6 +26,8 @@ CombustionChamber::CombustionChamber() {
 
     m_manifoldToRunnerFlowRate = 0;
     m_primaryToCollectorFlowRate = 0;
+    m_pipeTuning = false;
+    m_pipeFlow = 0;
     m_cylinderWidthApproximation = 0;
     m_cylinderCrossSectionSurfaceArea = 0;
 
@@ -92,12 +94,26 @@ void CombustionChamber::initialize(const Parameters &params) {
         1.0,
         0.0);
 
+    setPipeTuning(false);
+}
+
+void CombustionChamber::setPipeTuning(bool tuned) {
+    m_pipeTuning = tuned;
+    m_pipe = PipeState();
+    m_pipeFlow = 0;
+
+    // A port shorter than this would empty within a few steps.
+    constexpr double ShortestPort = units::distance(5.0, units::cm);
+
+    const ExhaustSystem *exhaust = m_head->getExhaustSystem(m_piston->getCylinderIndex());
     const double exhaustRunnerCrossSection = m_head->getExhaustRunnerCrossSectionArea();
     const double exhaustRunnerWidth = std::sqrt(exhaustRunnerCrossSection);
     const double exhaustTubeLength =
         exhaust->getPrimaryTubeLength() + m_head->getHeaderPrimaryLength(m_piston->getCylinderIndex());
     const double exhaustTubeVolume = exhaustRunnerCrossSection * exhaustTubeLength;
-    const double totalExhaustRunnerVolume = m_head->getExhaustRunnerVolume() + exhaustTubeVolume;
+    const double totalExhaustRunnerVolume = tuned
+        ? std::max(m_head->getExhaustRunnerVolume(), exhaustRunnerCrossSection * ShortestPort)
+        : m_head->getExhaustRunnerVolume() + exhaustTubeVolume;
     const double overallExhaustRunnerLength = totalExhaustRunnerVolume / exhaustRunnerCrossSection;
     m_exhaustRunnerAndPrimary.initialize(
         units::pressure(1.0, units::atm),
@@ -108,6 +124,26 @@ void CombustionChamber::initialize(const Parameters &params) {
         exhaustRunnerWidth,
         1.0,
         0.0);
+}
+
+// The port against a pipe: the pressure at the pipe's mouth is the returning wave's twice over (as at a wall) plus what
+// the flow into it makes, by the pipe's impedance; so the port's own pressure sets the flow.
+void CombustionChamber::flowIntoPipe(GasSystem *collector, double dt) {
+    constexpr double FastestFlow = 0.6;  // Mach number
+
+    GasSystem &port = m_exhaustRunnerAndPrimary;
+    const double excess = port.pressure() - m_pipe.meanPressure - 2 * m_pipe.wave;
+    const double mach = FastestFlow
+        * std::tanh(excess / (port.heatCapacityRatio() * m_pipe.meanPressure) / FastestFlow);
+
+    const GasSystem &source = (mach > 0) ? port : *collector;
+    if (source.n() <= 0 || port.n() <= 0) return;
+
+    // The gas at the port is hotter than what fills the pipe, and moves at its own speed; the wave it makes in the pipe
+    // is that of the same Mach number.
+    const double area = m_head->getExhaustRunnerCrossSectionArea();
+    port.transfer(collector, mach * port.c() * area * dt * source.n() / source.volume());
+    m_pipeFlow += mach * m_pipe.soundSpeed * area * dt;
 }
 
 void CombustionChamber::destroy() {
@@ -362,18 +398,30 @@ void CombustionChamber::flow(double dt) {
     m_system.dissipateExcessVelocity();
     m_exhaustRunnerAndPrimary.dissipateExcessVelocity();
 
-    flowParams.k_flow = m_primaryToCollectorFlowRate;
-    flowParams.crossSectionArea_0 = m_head->getExhaustRunnerCrossSectionArea();
-    flowParams.crossSectionArea_1 = exhaust->getCollectorCrossSectionArea();
-    flowParams.direction_x = 1.0;
-    flowParams.direction_y = 0.0;
-    flowParams.system_0 = &m_exhaustRunnerAndPrimary;
-    flowParams.system_1 = exhaust->getSystem();
-    GasSystem::flow(flowParams);
+    if (m_pipeTuning) {
+        flowIntoPipe(exhaust->getSystem(), dt);
+    }
+    else {
+        flowParams.k_flow = m_primaryToCollectorFlowRate;
+        flowParams.crossSectionArea_0 = m_head->getExhaustRunnerCrossSectionArea();
+        flowParams.crossSectionArea_1 = exhaust->getCollectorCrossSectionArea();
+        flowParams.direction_x = 1.0;
+        flowParams.direction_y = 0.0;
+        flowParams.system_0 = &m_exhaustRunnerAndPrimary;
+        flowParams.system_1 = exhaust->getSystem();
+        GasSystem::flow(flowParams);
+    }
 
     m_intakeRunnerAndManifold.updateVelocity(dt, intake->getVelocityDecay());
     m_system.updateVelocity(dt, 0.5);
-    m_exhaustRunnerAndPrimary.updateVelocity(dt, exhaust->getVelocityDecay());
+    if (m_pipeTuning) {
+        // The gas's inertia is the waves'.
+        constexpr double PortVelocityDecay = 0.1E-3 * units::sec;
+        m_exhaustRunnerAndPrimary.dissipateVelocity(dt, PortVelocityDecay);
+    }
+    else {
+        m_exhaustRunnerAndPrimary.updateVelocity(dt, exhaust->getVelocityDecay());
+    }
 
     if (std::abs(intakeFlow) > 1E-9 && m_lit) {
         m_lit = false;

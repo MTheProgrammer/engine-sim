@@ -19,6 +19,9 @@
 >   resonances of the pipes, the rhythm of unequal headers, the rasp and hiss under load (`pipe_volume` of `engine`,
 >   `tailpipe_length` of `exhaust_system`; 7 + scroll).
 >   The hiss follows from the speed of the gas and the size of the pipe (Lighthill's law of jet noise).
+>   With `pipe_tuning: 1` of `exhaust_system` they also act back on the cylinders, so that the lengths of the pipes
+>   shape the torque (off by default; it overstates the losses of engines with a long valve overlap, such as the LFA).
+>   `engine_torque new.mr --stock old.mr` prints what a changed exhaust does to the torque curve, as a ratio by rpm.
 > - **Engine dimensions**: compression ratios, bores and pipe sizes of the bundled engines are those published for the
 >   real ones where there are any; the scripts say which are estimates.
 > - **The overrun**: with the throttle shut an air valve holds some pressure in the manifold (`overrun_pressure` of

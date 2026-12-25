@@ -26,6 +26,10 @@ class ExhaustSystem : public Part {
             // exhaust; 0, never.
             double afterburn = 1.0;
 
+            // The waves in the pipes act back on the cylinders: the lengths of the headers and the tailpipe shape the
+            // torque. Not 0: they do.
+            double pipeTuning = 0;
+
             ImpulseResponse *impulseResponse;
         };
 
@@ -47,6 +51,7 @@ class ExhaustSystem : public Part {
         inline double getPrimaryTubeLength() const { return m_primaryTubeLength; }
         inline double getTailpipeLength() const { return m_tailpipeLength; }
         inline double getVelocityDecay() const { return m_velocityDecay; }
+        inline bool getPipeTuning() const { return m_pipeTuning; }
         inline double getAfterburn() const { return m_afterburn; }
         inline void setAfterburn(double afterburn) { m_afterburn = afterburn; }
         inline ImpulseResponse *getImpulseResponse() const { return m_impulseResponse; }
@@ -73,6 +78,7 @@ class ExhaustSystem : public Part {
         double m_audioVolume;
         double m_velocityDecay;
         double m_afterburn;
+        bool m_pipeTuning;
         int m_index;
 
         double m_flow;

@@ -176,6 +176,11 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
     initializeSynthesizer();
     initializeSound();
     initializePipes();
+    for (int i = 0; i < cylinderCount; ++i) {
+        CombustionChamber *chamber = m_engine->getChamber(i);
+        chamber->setPipeTuning(
+            chamber->getCylinderHead()->getExhaustSystem(chamber->getPiston()->getCylinderIndex())->getPipeTuning());
+    }
 }
 
 // What the synthesizer needs to know of the engine: its size, its pipes, and how loud its exhaust gets.
@@ -249,6 +254,10 @@ void PistonEngineSimulator::initializePipes() {
         pipes.portFlow.assign(pipes.cylinders.size(), 0.0);
         pipes.waves.initialize(
             params, static_cast<double>(getSimulationFrequency()), static_cast<uint32_t>(i + 1));
+        params.portReflection = 1.0;
+        pipes.tuning.initialize(
+            params, static_cast<double>(getSimulationFrequency()), static_cast<uint32_t>(i + 1));
+        pipes.meanPressure = units::pressure(1.0, units::atm);
     }
 }
 
@@ -309,6 +318,42 @@ double PistonEngineSimulator::exhaustGain(int cylinder) const {
         * head->getSoundAttenuation(piston->getCylinderIndex())
         * exhaust->getAudioVolume()
         / (m_engine->getCylinderCount() * length * length);
+}
+
+void PistonEngineSimulator::setPipeTuning(bool tuned) {
+    for (int i = 0; i < m_engine->getCylinderCount(); ++i) m_engine->getChamber(i)->setPipeTuning(tuned);
+    initializePipes();
+}
+
+// After the gas has moved for a step: the waves its flow made, and those that come back for the next.
+void PistonEngineSimulator::updatePipeTuning() {
+    constexpr double MeanPressureTime = 0.1 * units::sec;
+
+    const double timestep = getTimestep();
+    for (size_t i = 0; i < m_pipes.size(); ++i) {
+        Pipes &pipes = m_pipes[i];
+        if (pipes.cylinders.empty() || !m_engine->getChamber(pipes.cylinders[0])->getPipeTuning()) continue;
+
+        const double pressure = m_engine->getExhaustSystem(static_cast<int>(i))->getSystem()->pressure();
+        pipes.meanPressure += timestep / (MeanPressureTime + timestep) * (pressure - pipes.meanPressure);
+
+        // ExhaustPipes is of waves about one atmosphere: they scale with the pressure they travel in.
+        const double scale = pipes.meanPressure / units::pressure(1.0, units::atm);
+        double temperature = 0;
+        for (size_t j = 0; j < pipes.cylinders.size(); ++j) {
+            CombustionChamber *chamber = m_engine->getChamber(pipes.cylinders[j]);
+            pipes.portFlow[j] = chamber->takePipeFlow() / timestep;
+            temperature += chamber->m_exhaustRunnerAndPrimary.temperature() / static_cast<double>(pipes.cylinders.size());
+        }
+        pipes.tuning.step(pipes.portFlow.data(), temperature);
+        for (size_t j = 0; j < pipes.cylinders.size(); ++j) {
+            CombustionChamber::PipeState state;
+            state.wave = scale * pipes.tuning.returning(j);
+            state.meanPressure = pipes.meanPressure;
+            state.soundSpeed = pipes.tuning.soundSpeed();
+            m_engine->getChamber(pipes.cylinders[j])->setPipeState(state);
+        }
+    }
 }
 
 double PistonEngineSimulator::getAverageOutputSignal() const {
@@ -472,6 +517,8 @@ void PistonEngineSimulator::simulateStep_() {
             m_engine->getChamber(j)->flow(fluidTimestep);
         }
     }
+
+    updatePipeTuning();
 
     // A diesel has no throttle: its turbo always sees an open intake (no blow-off; boost follows the exhaust).
     const double throttleOpening = compressionIgnition ? 1.0 : pedal;

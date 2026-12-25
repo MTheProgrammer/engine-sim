@@ -4,6 +4,8 @@
 
 #include "headless_run.h"
 
+#include "piston_engine_simulator.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -328,4 +330,21 @@ TEST(HeadlessTests, DisplacementFromTheGeometry) {
         const double litres = units::convert(r.engine()->getDisplacement(), units::L);
         EXPECT_NEAR(litres, c.litres, 0.02 * c.litres) << c.script;
     }
+}
+
+TEST(HeadlessTests, TunedPipesShapeTheTorque) {
+    const auto torque = [](bool tuned, double rpm) {
+        headless::Run r;
+        std::string error;
+        EXPECT_TRUE(r.load("engines/atg-video-2/07_gm_ls.mr", ENGINE_SIM_ES_DIR, ENGINE_SIM_ASSETS_DIR, 1, &error))
+            << error;
+        if (r.simulator() == nullptr) return 0.0;
+        if (tuned) static_cast<PistonEngineSimulator *>(r.simulator())->setPipeTuning(true);
+        return r.fullLoadTorque(rpm);
+    };
+    // The waves help at some speeds and cost at others; they don't make another engine of it.
+    const double ratio = torque(true, 3500) / torque(false, 3500);
+    EXPECT_GT(ratio, 0.85);
+    EXPECT_LT(ratio, 1.15);
+    EXPECT_GT(std::fabs(ratio - 1), 1E-4);
 }
