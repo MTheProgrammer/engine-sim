@@ -107,8 +107,11 @@ bool Run::load(const std::string &script, const std::string &esDir, const std::s
     if (compiled) output = compiler.execute();
     compiler.destroy();
     if (!compiled) {
-        std::ifstream log(logPath);
-        *error = "compile failed:\n" + std::string((std::istreambuf_iterator<char>(log)), std::istreambuf_iterator<char>());
+        {
+            std::ifstream log(logPath);  // closed before its folder is removed: Windows does not delete open files
+            *error = "compile failed:\n"
+                + std::string((std::istreambuf_iterator<char>(log)), std::istreambuf_iterator<char>());
+        }
         fs::remove_all(work);
         return false;
     }

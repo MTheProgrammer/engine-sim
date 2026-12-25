@@ -41,9 +41,13 @@ HEAD_LINES = 60
 SANITIZER_RUNTIME = re.compile(r'^lib(clang_rt\.|asan|ubsan|tsan|lsan)')
 SYSTEM_LIBS = re.compile(r'^(/usr/lib/|/System/|/lib/|/lib64/|/usr/lib64/|/usr/lib/x86_64-linux-gnu/|'
                          r'/usr/lib/aarch64-linux-gnu/|linux-vdso|/lib/ld-linux)')
-LINUX_SYSTEM_NAMES = re.compile(r'^(libc|libm|libresolv|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libc\+\+|libc\+\+abi|libunwind|'
+LINUX_SYSTEM_NAMES = re.compile(r'^(libc|libm|libresolv|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libc\+\+|'
+                                r'libc\+\+abi|libunwind|'
                                 r'ld-linux|linux-vdso|libvulkan|libX|libxcb|libwayland|libasound|libpulse|libudev|'
                                 r'libdbus|libGL|libEGL|libdecor)')
+# Windows' own folder, as Git's ldd prints it: `ntdll.dll => /c/Windows/SYSTEM32/ntdll.dll (0x...)`. It also holds the
+# Visual C++ runtime, which Microsoft lets programs ship.
+WINDOWS_SYSTEM_LINE = re.compile(r'=> /[a-z]/windows/', re.IGNORECASE)
 
 
 def licence_ok(spdx):
@@ -199,7 +203,8 @@ def check_binary(binary, components, findings):
         libs = [line.split()[0] for line in out.splitlines()[1:] if line.strip()]
     else:
         out = subprocess.run(['ldd', binary], capture_output=True, text=True, check=True).stdout
-        libs = [line.split()[0] for line in out.splitlines() if line.strip()]
+        libs = [line.split()[0] for line in out.splitlines()
+                if line.strip() and not (sys.platform == 'win32' and WINDOWS_SYSTEM_LINE.search(line))]
     for lib in libs:
         base = os.path.basename(lib)
         if SYSTEM_LIBS.match(lib) or (sys.platform != 'darwin' and LINUX_SYSTEM_NAMES.match(base)):
