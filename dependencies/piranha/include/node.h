@@ -130,10 +130,10 @@ namespace piranha {
         bool isInitialized() const { return m_initialized; }
         bool isEvaluated() const { return m_evaluated; }
 
-        void setIrStructure(IrParserStructure *irStructure) { m_irStructure = irStructure; }
+        void setIrStructure(IrParserStructure *irStructure);
         IrParserStructure *getIrStructure() const { return m_irStructure; }
 
-        void setIrContext(IrContextTree *context) { m_context = context; }
+        void setIrContext(IrContextTree *context);
         IrContextTree *getContext() const { return m_context; }
 
         void setProgram(NodeProgram *program) { m_program = program; }

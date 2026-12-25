@@ -3,6 +3,8 @@
 
 #include "memory_tracker.h"
 
+#include <cstddef>
+#include <unordered_map>
 #include <vector>
 
 namespace piranha {
@@ -29,15 +31,14 @@ namespace piranha {
         }
 
         ValueType *lookup(const KeyType *key) const {
-            int entryCount = getEntryCount();
-            for (int i = 0; i < entryCount; i++) {
-                if (key == nullptr || m_lookupTable[i].key == nullptr) {
-                    if (key == m_lookupTable[i].key) {
-                        return m_lookupTable[i].value;
-                    }
+            const auto range = m_index.equal_range(hash(key));
+            for (auto i = range.first; i != range.second; ++i) {
+                const KeyValuePair &entry = m_lookupTable[i->second];
+                if (key == nullptr || entry.key == nullptr) {
+                    if (key == entry.key) return entry.value;
                 }
-                else if (*m_lookupTable[i].key == *key) {
-                    return m_lookupTable[i].value;
+                else if (*entry.key == *key) {
+                    return entry.value;
                 }
             }
 
@@ -57,6 +58,7 @@ namespace piranha {
             kvp.key = key;
             kvp.value = TRACK(new T());
 
+            m_index.emplace(hash(key), m_lookupTable.size());
             m_lookupTable.push_back(kvp);
 
             return kvp.value;
@@ -73,6 +75,10 @@ namespace piranha {
         }
 
     protected:
+        // No two entries have equal keys (newValue), so the order in which equal hashes are tried does not matter.
+        static std::size_t hash(const KeyType *key) { return (key != nullptr) ? key->getHash() : 0; }
+
+        std::unordered_multimap<std::size_t, std::size_t> m_index;
         std::vector<KeyValuePair> m_lookupTable;
     };
 

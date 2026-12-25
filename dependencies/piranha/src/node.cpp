@@ -744,3 +744,13 @@ void piranha::Node::setPrimaryOutput(const std::string &name) {
 void piranha::Node::registerOutputs() {
     /* void */
 }
+
+void piranha::Node::setIrStructure(IrParserStructure *irStructure) {
+    m_irStructure = irStructure;
+    if (m_program != nullptr) m_program->indexNode(this);
+}
+
+void piranha::Node::setIrContext(IrContextTree *context) {
+    m_context = context;
+    if (m_program != nullptr) m_program->indexNode(this);
+}

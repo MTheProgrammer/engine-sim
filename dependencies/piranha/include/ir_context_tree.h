@@ -1,6 +1,7 @@
 #ifndef PIRANHA_IR_CONTEXT_TREE_H
 #define PIRANHA_IR_CONTEXT_TREE_H
 
+#include <cstddef>
 #include <vector>
 
 namespace piranha {
@@ -17,7 +18,7 @@ namespace piranha {
         IrContextTree(IrNode *context, bool mainContext = false);
         ~IrContextTree();
 
-        void setParent(IrContextTree *parent) { m_parent = parent; }
+        void setParent(IrContextTree *parent);
         IrContextTree *getParent() const { return m_parent; }
         IrContextTree *getRoot();
         IrContextTree *getMain();
@@ -34,6 +35,8 @@ namespace piranha {
 
         bool operator==(const IrContextTree &ref) const { return isEqual(&ref); }
         bool isEqual(const IrContextTree *ref) const;
+        // Equal trees have equal hashes.
+        std::size_t getHash() const { return m_hash; }
         bool isOutside(const IrContextTree *ref) const;
 
         int getChildCount() const { return (int)m_children.size(); }
@@ -49,6 +52,9 @@ namespace piranha {
         bool m_mainContext;
 
         IrContextTree *m_parent;
+
+        std::size_t m_hash;
+        void updateHash();
         std::vector<IrContextTree *> m_children;
     };
 

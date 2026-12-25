@@ -44,9 +44,22 @@ void piranha::NodeProgram::addNode(Node *node) {
         }
     }
 
+    m_nodePositions.emplace(node, getNodeCount());
     m_nodeCache.push_back(node);
 
     node->setProgram(this);
+    indexNode(node);
+}
+
+std::size_t piranha::NodeProgram::hash(const IrParserStructure *ir, const IrContextTree *context) {
+    return std::hash<const void *>()(ir) * 31 + ((context != nullptr) ? context->getHash() : 0);
+}
+
+void piranha::NodeProgram::indexNode(Node *node) {
+    const auto position = m_nodePositions.find(node);
+    if (position == m_nodePositions.end()) return;
+
+    m_nodeIndex.emplace(hash(node->getIrStructure(), node->getContext()), position->second);
 }
 
 void piranha::NodeProgram::addContainer(IrContextTree *context, NodeContainer *container) {
@@ -66,16 +79,18 @@ void piranha::NodeProgram::throwRuntimeError(const std::string &msg, Node *node)
 }
 
 piranha::Node *piranha::NodeProgram::getCachedInstance(IrParserStructure *ir, IrContextTree *context) {
-    const int nodeCount = getNodeCount();
-    for (int i = 0; i < nodeCount; i++) {
-        if (m_nodeCache[i]->getIrStructure() == ir) {
-            if (m_nodeCache[i]->getContext()->isEqual(context)) {
-                return m_nodeCache[i];
-            }
-        }
+    // The first of those that match, in the order they were added.
+    int first = -1;
+    const auto range = m_nodeIndex.equal_range(hash(ir, context));
+    for (auto i = range.first; i != range.second; ++i) {
+        const int position = i->second;
+        if (first >= 0 && position >= first) continue;
+
+        Node *node = m_nodeCache[position];
+        if (node->getIrStructure() == ir && node->getContext()->isEqual(context)) first = position;
     }
 
-    return nullptr;
+    return (first >= 0) ? m_nodeCache[first] : nullptr;
 }
 
 piranha::Node *piranha::NodeProgram::getCachedInstance(Node *node) {

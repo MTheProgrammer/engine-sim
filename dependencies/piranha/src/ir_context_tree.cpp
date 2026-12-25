@@ -6,16 +6,39 @@
 #include "../include/ir_attribute.h"
 #include "../include/memory_tracker.h"
 
+#include <functional>
+
 piranha::IrContextTree::IrContextTree() {
     m_context = nullptr;
     m_parent = nullptr;
     m_mainContext = false;
+    updateHash();
 }
 
 piranha::IrContextTree::IrContextTree(IrNode *context, bool mainContext) {
     m_context = context;
     m_mainContext = mainContext;
     m_parent = nullptr;
+    updateHash();
+}
+
+void piranha::IrContextTree::setParent(IrContextTree *parent) {
+    // Before it has children: their hashes include this one's.
+    m_parent = parent;
+    updateHash();
+}
+
+void piranha::IrContextTree::updateHash() {
+    // isEqual() looks no further up than the first empty context.
+    constexpr std::size_t EmptyContext = 1, NoParent = 2;
+    if (isEmpty()) {
+        m_hash = EmptyContext;
+        return;
+    }
+
+    const std::size_t parentHash = (m_parent != nullptr) ? m_parent->m_hash : NoParent;
+    m_hash = std::hash<const void *>()(m_context)
+        ^ (parentHash * 31 + 0x9E3779B9u + (parentHash >> 7));
 }
 
 piranha::IrContextTree::~IrContextTree() {
@@ -92,6 +115,8 @@ piranha::IrParserStructure *piranha::IrContextTree::resolveDefinition(
 }
 
 bool piranha::IrContextTree::isEqual(const IrContextTree *ref) const {
+    if (m_hash != ref->m_hash) return false;
+
     const IrContextTree *currentRefNode = ref;
     const IrContextTree *currentNode = this;
 

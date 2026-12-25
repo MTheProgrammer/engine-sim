@@ -64,8 +64,8 @@ if (MSVC)
     target_compile_options(engine_sim_headless PRIVATE /w)
 else ()
     target_compile_options(engine_sim_headless PRIVATE -w)
-    # MSVC keywords in the submodules: the constraint solver's __forceinline, piranha's unsigned __int64.
-    target_compile_definitions(engine_sim_headless PUBLIC "__forceinline=inline" "__int64=long long")
+    # The constraint solver uses MSVC's keyword.
+    target_compile_definitions(engine_sim_headless PUBLIC "__forceinline=inline")
     # The constraint solver relies on MSVC leniency: memset/memcpy without <cstring>, and sparse_matrix.h's templates
     # using Matrix while it is only forward-declared. Include both up front (the submodule itself is not ours to edit).
     target_compile_options(engine_sim_headless PRIVATE
@@ -74,7 +74,6 @@ endif ()
 find_package(Threads REQUIRED)
 target_link_libraries(engine_sim_headless PUBLIC Threads::Threads)
 if (APPLE)
-    target_include_directories(engine_sim_headless SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shim/macos)  # malloc.h
     target_link_libraries(engine_sim_headless PUBLIC "-framework Accelerate")  # ConvolutionFilter's FFT path
 endif ()
 

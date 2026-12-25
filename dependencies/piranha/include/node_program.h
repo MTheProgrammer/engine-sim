@@ -6,6 +6,8 @@
 #include "ir_compilation_unit.h"
 #include "language_rules.h"
 
+#include <cstddef>
+#include <unordered_map>
 #include <vector>
 #include <atomic>
 
@@ -36,6 +38,8 @@ namespace piranha {
         int getNodeCount() const { return (int)m_nodeCache.size(); }
 
         void addNode(Node *node);
+        // To be found by its structure and context, which changed: the node calls it.
+        void indexNode(Node *node);
         Node *getCachedInstance(IrParserStructure *ir, IrContextTree *context);
         Node *getCachedInstance(Node *node);
 
@@ -66,6 +70,12 @@ namespace piranha {
         PKeyValueLookup<IrContextTree, NodeContainer *> m_containers;
 
         std::vector<Node *> m_nodeCache;
+
+        // Where each node is in m_nodeCache, and the nodes by the hash of their structure and context: of now and of
+        // before, so that a match has to be checked.
+        std::unordered_map<Node *, int> m_nodePositions;
+        std::unordered_multimap<std::size_t, int> m_nodeIndex;
+        static std::size_t hash(const IrParserStructure *ir, const IrContextTree *context);
 
         bool m_runtimeError;
         std::string m_errorMessage;
