@@ -29,8 +29,10 @@ void DirectThrottleLinkage::update(double dt, Engine *engine) {
 
     // The plate takes some time to travel: the control is set once per frame, in steps, and a plate that jumped with
     // it would slam the air in the intake (heard as a click). Two lags in a row, so it starts and stops smoothly.
-    constexpr double PlateTime = 0.012;
-    const double s = dt / (PlateTime + dt);
+    // It opens as fast as it is stamped on; it shuts more gently (a foot lifting, the dashpot).
+    constexpr double OpeningTime = 0.012, ClosingTime = 0.035;
+    const double plateTime = (m_throttlePosition > m_platePosition) ? ClosingTime : OpeningTime;
+    const double s = dt / (plateTime + dt);
     m_linkagePosition += s * (m_throttlePosition - m_linkagePosition);
     m_platePosition += s * (m_linkagePosition - m_platePosition);
 

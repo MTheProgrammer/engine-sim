@@ -13,6 +13,7 @@
 
 CombustionChamber::CombustionChamber() {
     m_crankcasePressure = 0.0;
+    m_largestVolume = 0;
     m_piston = nullptr;
     m_head = nullptr;
     m_engine = nullptr;
@@ -174,6 +175,17 @@ void CombustionChamber::ignite() {
         if (equivalenceRatio < RichLimit) return;
         else if (equivalenceRatio > LeanLimit) return;
 
+        // Nor does it light a charge that is too thin: a flame dies out in little mixture among much burnt gas. In
+        // between it is a matter of chance. A misfired charge leaves unburnt, or helps the next one light.
+        // The faster the engine, the more its turbulence tears at a weak flame.
+        constexpr double SureChargeAtIdle = 0.075, LargestSureCharge = 0.20;
+        constexpr double SureChargePerSpeed = 0.016 / (units::m / units::sec), SureChargeAtRest = 0.03;
+        constexpr double HopelessShare = 0.6;
+        const double sureCharge = clamp(
+            SureChargeAtRest + SureChargePerSpeed * calculateMeanPistonSpeed(), SureChargeAtIdle, LargestSureCharge);
+        const double hopelessCharge = HopelessShare * sureCharge;
+        if (m_random.uniform() > (freshCharge() - hopelessCharge) / (sureCharge - hopelessCharge)) return;
+
         // Dilution is measured against a reference charge with this much oxygen per unit of inert gas (upstream's
         // figure; fresh air has 0.27).
         constexpr double ReferenceOxygenPerInert = 0.7;
@@ -225,8 +237,61 @@ void CombustionChamber::ignite() {
     }
 }
 
+// The mixture's oxygen as a share of what the cylinder holds filled with fresh air (1 atm, 25 C).
+double CombustionChamber::freshCharge() const {
+    constexpr double OxygenInAir = 0.25;  // the intake's air
+    const double n_full =
+        units::pressure(1.0, units::atm) * m_largestVolume / (constants::R * units::celcius(25.0));
+    return m_system.n_o2() / (OxygenInAir * n_full);
+}
+
+void CombustionChamber::updateAfterburn(double dt) {
+    // The header follows the gas in it, to well below its temperature (it is cooled from outside), in seconds.
+    constexpr double Ambient = units::celcius(25.0);
+    constexpr double WallShare = 0.4;
+    constexpr double WallTime = 4.0;
+    GasSystem &gas = m_exhaustRunnerAndPrimary;
+    const double target = Ambient + WallShare * (gas.temperature() - Ambient);
+    m_afterburn.wallTemperature += dt / (WallTime + dt) * (target - m_afterburn.wallTemperature);
+
+    if (!m_afterburn.active) {
+        // Below this share of oxygen (of 0.25 in the air of the intake) nothing burns: not what a fired cylinder leaves.
+        constexpr double LeastOxygen = 0.10;
+        const GasSystem::Mix mix = gas.mix();
+        if (mix.p_o2 < LeastOxygen || mix.p_fuel <= 0) return;
+
+        // The chance that it lights, per second in a fresh charge: rising steeply with the temperature.
+        constexpr double RateConstant = 1.6E5, ActivationTemperature = 9000;
+        constexpr double FreshFuel = 0.02;
+        const double afterburn =
+            m_head->getExhaustSystem(m_piston->getCylinderIndex())->getAfterburn();
+        const double temperature = std::fmax(m_afterburn.wallTemperature, std::fmin(gas.temperature(), 1000.0));
+        const double rate = afterburn * RateConstant * std::exp(-ActivationTemperature / temperature)
+            * clamp(mix.p_fuel / FreshFuel);
+        if (m_random.uniform() >= rate * dt) return;
+
+        // Pockets of all sizes, mostly small.
+        constexpr double SmallestPocket = 0.05, LargestPocket = 0.6;
+        const double size = m_random.uniform();
+        m_afterburn.active = true;
+        m_afterburn.time = 0;
+        m_afterburn.fuel_n =
+            (SmallestPocket + (LargestPocket - SmallestPocket) * size * size) * gas.n_fuel();
+    }
+
+    constexpr double BurnTime = 0.5E-3;
+    const double t0 = m_afterburn.time / BurnTime, t1 = (m_afterburn.time + dt) / BurnTime;
+    const double burnt = m_afterburn.fuel_n * (1 - std::exp(t0 * t0 - t1 * t1));
+    burnFuel(&gas, burnt);
+    m_afterburn.fuel_n -= burnt;
+    m_afterburn.time += dt;
+    if (t1 > 3.0) m_afterburn.active = false;
+}
+
 void CombustionChamber::update(double dt) {
     m_system.setVolume(getVolume());
+    m_largestVolume = std::fmax(m_largestVolume, m_system.volume());
+    if (!m_injecting) updateAfterburn(dt);
 
     updateCycleStates();
 
@@ -391,6 +456,14 @@ void CombustionChamber::startInjection(double fuelMass, double injectionRate) {
 }
 
 double CombustionChamber::burnFuel(double n_fuel) {
+    const double fuelBurned = burnFuel(&m_system, n_fuel);
+    m_nBurntFuel += fuelBurned * m_fuel->getMolecularMass();
+    m_dieselEvent.burned_n += fuelBurned;
+
+    return fuelBurned;
+}
+
+double CombustionChamber::burnFuel(GasSystem *system, double n_fuel) {
     if (n_fuel <= 0) return 0;
 
     // A stoichiometric parcel: react() takes whatever of it the cylinder still holds.
@@ -400,16 +473,14 @@ double CombustionChamber::burnFuel(double n_fuel) {
     parcel.p_o2 = o2PerFuel / (1 + o2PerFuel);
     parcel.p_inert = 0;
 
-    const double fuelBurned = m_system.react(
+    const double fuelBurned = system->react(
         n_fuel * (1 + o2PerFuel),
         parcel,
         o2PerFuel,
         m_fuel->getProductsPerReactants());
     const double massFuelBurned = fuelBurned * m_fuel->getMolecularMass();
-    m_system.changeEnergy(
+    system->changeEnergy(
         massFuelBurned * m_fuel->getEnergyDensity() * m_fuel->getMaxBurningEfficiency());
-    m_nBurntFuel += massFuelBurned;
-    m_dieselEvent.burned_n += fuelBurned;
 
     return fuelBurned;
 }

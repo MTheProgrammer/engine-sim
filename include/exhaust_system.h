@@ -20,6 +20,11 @@ class ExhaustSystem : public Part {
             double primaryFlowRate;
             double velocityDecay;
             double audioVolume;
+
+            // How readily unburnt fuel lights in the hot headers (the crackle on the overrun): 1, as in a sports
+            // exhaust; 0, never.
+            double afterburn = 1.0;
+
             ImpulseResponse *impulseResponse;
         };
 
@@ -40,6 +45,8 @@ class ExhaustSystem : public Part {
         inline double getCollectorCrossSectionArea() const { return m_collectorCrossSectionArea; }
         inline double getPrimaryTubeLength() const { return m_primaryTubeLength; }
         inline double getVelocityDecay() const { return m_velocityDecay; }
+        inline double getAfterburn() const { return m_afterburn; }
+        inline void setAfterburn(double afterburn) { m_afterburn = afterburn; }
         inline ImpulseResponse *getImpulseResponse() const { return m_impulseResponse; }
 
         inline GasSystem *getSystem() { return &m_system; }
@@ -62,6 +69,7 @@ class ExhaustSystem : public Part {
         double m_outletFlowRate;
         double m_audioVolume;
         double m_velocityDecay;
+        double m_afterburn;
         int m_index;
 
         double m_flow;

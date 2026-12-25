@@ -832,6 +832,17 @@ void EngineSimApplication::processEngineInput() {
 
         m_infoCluster->setLogMessage(audioKey->message + std::to_string(value));
     }
+    else if (m_engine.IsKeyDown(ysKey::Code::P) && m_iceEngine->getExhaustSystemCount() > 0) {
+        const double rate = fineControlMode ? 0.001 : 0.01;
+        const double afterburn = clamp(
+            m_iceEngine->getExhaustSystem(0)->getAfterburn() + mouseWheelDelta * rate * dt, 0.0, 10.0);
+        for (int i = 0; i < m_iceEngine->getExhaustSystemCount(); ++i) {
+            m_iceEngine->getExhaustSystem(i)->setAfterburn(afterburn);
+        }
+        fineControlInUse = true;
+
+        m_infoCluster->setLogMessage("[P] - Set overrun crackle to " + std::to_string(afterburn));
+    }
     else if (m_engine.IsKeyDown(ysKey::Code::N)) {
         const double rate = fineControlMode
             ? 10.0

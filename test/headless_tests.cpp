@@ -211,6 +211,69 @@ TEST(HeadlessTests, DieselKnockIsGradualAndVaries) {
     EXPECT_GT(*high, 1.1 * *low);
 }
 
+TEST(HeadlessTests, OverrunCracklesAfterAPull) {
+    // A pull with the pipes hot, then the throttle shut and the engine left to itself.
+    int pops[2] = { 0, 0 };
+    for (const bool afterburn : { false, true }) {
+        headless::Run r;
+        std::string error;
+        ASSERT_TRUE(r.load("engines/atg-video-2/03_2jz_gte.mr", ENGINE_SIM_ES_DIR, ENGINE_SIM_ASSETS_DIR, 1, &error))
+            << error;
+        Engine *engine = r.engine();
+        for (int i = 0; i < engine->getExhaustSystemCount(); ++i) {
+            EXPECT_EQ(engine->getExhaustSystem(i)->getAfterburn(), 1.0);  // the scripts' default
+            if (!afterburn) engine->getExhaustSystem(i)->setAfterburn(0.0);
+        }
+
+        std::vector<char> burning(static_cast<size_t>(engine->getCylinderCount()), 0);
+        const auto countPops = [&](double, const headless::Key &) {
+            for (size_t i = 0; i < burning.size(); ++i) {
+                const char now = engine->getChamber(static_cast<int>(i))->m_afterburn.active;
+                if (now && !burning[i]) ++pops[afterburn];
+                burning[i] = now;
+            }
+        };
+        r.play({{0.0, 1.0, 4500}, {3.0, 1.0, 5500}}, countPops);
+        EXPECT_EQ(pops[afterburn], 0);  // not while it pulls
+
+        double lowest = 1E9;
+        r.play({{0.0, 0.0, headless::Free}, {1.2, 0.0, headless::Free}}, [&](double t, const headless::Key &k) {
+            countPops(t, k);
+            if (t > 0.4) lowest = std::min(lowest, engine->getManifoldPressure());
+        });
+        EXPECT_GT(lowest, units::pressure(14.0, units::kPa));  // the overrun air valve
+        EXPECT_LT(lowest, units::pressure(30.0, units::kPa));
+    }
+    EXPECT_EQ(pops[false], 0);
+    EXPECT_GT(pops[true], 0);
+}
+
+TEST(HeadlessTests, NoSilenceBetweenLoadAndOverrun) {
+    // Every cylinder's pulse used to vanish at once on its way from blowing out to sucking in.
+    headless::Run r;
+    std::string error;
+    ASSERT_TRUE(r.load("engines/atg-video-2/02_subaru_ej25_uh.mr", ENGINE_SIM_ES_DIR, ENGINE_SIM_ASSETS_DIR, 1, &error))
+        << error;
+    Synthesizer::AudioParameters audio = r.simulator()->synthesizer().getAudioParameters();
+    audio.leveling = 0;
+    audio.blockVolume = audio.intakeVolume = 0;
+    r.simulator()->synthesizer().setAudioParameters(audio);
+
+    r.play({{0.0, 1.0, 3000}, {2.0, 1.0, 5000}});
+    const size_t lift = r.audio().size();
+    r.play({{0.0, 0.0, headless::Free}, {1.0, 0.0, headless::Free}});
+    const auto level = [&](double t0, double t1) {
+        double sum = 0;
+        const size_t a = lift + static_cast<size_t>(t0 * headless::AudioSampleRate);
+        const size_t b = std::min(r.audio().size(), lift + static_cast<size_t>(t1 * headless::AudioSampleRate));
+        for (size_t i = a; i < b; ++i) sum += double(r.audio()[i]) * r.audio()[i];
+        return std::sqrt(sum / double(b - a));
+    };
+    double quietest = 1E9;
+    for (double t = 0; t < 0.4; t += 0.02) quietest = std::min(quietest, level(t, t + 0.06));
+    EXPECT_GT(quietest, 0.9 * level(0.5, 0.95));  // it was 0.65
+}
+
 TEST(HeadlessTests, DieselStartsIdlesAndIsGoverned) {
     const Result r = run("engines/diesel/03_vw_passat_19_tdi_afn.mr", "free");
     ASSERT_FALSE(r.samples.empty());

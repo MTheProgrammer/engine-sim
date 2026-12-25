@@ -55,6 +55,14 @@ class CombustionChamber : public atg_scs::ForceGenerator {
             double trapped_o2_n = 0;        // mol O2 in the cylinder when the injection started
         };
 
+        // Unburnt fuel lighting in the header: a pocket of it at a time, by the heat of the pipe.
+        struct Afterburn {
+            double wallTemperature = units::celcius(25.0);
+            bool active = false;
+            double fuel_n = 0;  // mol still to burn of the pocket
+            double time = 0;    // since it lit
+        };
+
         struct FrictionModelParams {
             double frictionCoeff = 0.06;
             double breakawayFriction = units::force(50, units::N);
@@ -108,6 +116,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         GasSystem m_exhaustRunnerAndPrimary;
         FlameEvent m_flameEvent;
         DieselEvent m_dieselEvent;
+        Afterburn m_afterburn;
         bool m_lit;
 
         FrictionModelParams m_frictionModel;
@@ -120,6 +129,9 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         void updateCycleStates();
         void updateDieselEvent(double dt);
         double burnFuel(double n_fuel);
+        double burnFuel(GasSystem *system, double n_fuel);
+        double freshCharge() const;
+        void updateAfterburn(double dt);
 
         double m_lastInjectionMass;
         double m_totalInjectedMass;
@@ -139,6 +151,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         double m_exhaustFlow;
 
         double m_crankcasePressure;
+        double m_largestVolume;  // the cylinder's, at the bottom of the stroke
 
         std::vector<double> m_pressure;
         std::vector<double> m_pistonSpeed;

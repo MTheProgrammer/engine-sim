@@ -2,6 +2,7 @@
 
 #include "../include/units.h"
 #include "../include/turbocharger.h"
+#include "../include/utilities.h"
 
 #include <cmath>
 
@@ -18,6 +19,7 @@ Intake::Intake() {
     m_runnerLength = 0;
     m_velocityDecay = 0;
     m_premixFuel = true;
+    m_overrunPressure = 0;
     m_turbocharger = nullptr;
 }
 
@@ -56,6 +58,7 @@ void Intake::initialize(Parameters &params) {
     m_velocityDecay = params.VelocityDecay;
     m_runnerFlowRate = params.RunnerFlowRate;
     m_premixFuel = params.PremixFuel;
+    m_overrunPressure = params.OverrunPressure;
 }
 
 void Intake::destroy() {
@@ -96,7 +99,14 @@ void Intake::process(double dt) {
     flowParams.system_1 = &m_system;
 
     m_atmosphere.reset(sourcePressure(), sourceTemperature(), mainMix);
-    flowParams.k_flow = flowAttenuation * m_inputFlowK;
+    double overrunValve = 0;
+    if (m_overrunPressure > 0) {
+        // Fully open a quarter below the set pressure, this large beside the open throttle.
+        constexpr double OverrunValveSize = 0.25;
+        overrunValve = OverrunValveSize * clamp((m_overrunPressure - m_system.pressure()) / (0.25 * m_overrunPressure));
+    }
+
+    flowParams.k_flow = std::fmax(flowAttenuation, overrunValve) * m_inputFlowK;
     m_flow = m_system.flow(flowParams);
 
     // The idle circuit bypasses the plate; an air-only intake has none.
