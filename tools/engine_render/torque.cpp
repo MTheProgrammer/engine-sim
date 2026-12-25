@@ -5,12 +5,14 @@
 // Prints `torque_curve = [[rpm, Nm], ...]`, and with --stock also `torque_ratio = [[rpm, x], ...]`: this engine's torque
 // over the other's. A car keeps its published curve and takes only the ratio, for a part that was changed (an
 // exhaust). --tuning: whether the waves in the exhaust pipes act on the cylinders (pipe_tuning of exhaust_system);
-// on by default, for that is what a changed pipe does. Speeds past the script's rev limit are left out.
+// on by default, for that is what a changed pipe does. Speeds past the script's redline are left out; it fails
+// when that leaves none.
 #include "headless_run.h"
 
 #include "piston_engine_simulator.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,6 +25,13 @@ struct Options {
     double from = 1000, to = 8000, step = 500;
     std::string tuning = "on";
 };
+
+// The whole of `text` as a number; NaN if it is not one.
+double number(const std::string &text) {
+    char *end = nullptr;
+    const double value = std::strtod(text.c_str(), &end);
+    return (end != text.c_str() && *end == '\0') ? value : std::nan("");
+}
 
 bool measure(const std::string &script, const Options &options, std::vector<double> *rpm, std::vector<double> *torque) {
     for (double speed = options.from; speed <= options.to + 0.5; speed += options.step) {
@@ -39,6 +48,10 @@ bool measure(const std::string &script, const Options &options, std::vector<doub
         }
         rpm->push_back(speed);
         torque->push_back(run.fullLoadTorque(speed));
+    }
+    if (torque->empty()) {
+        std::fprintf(stderr, "%s: its redline is below %.0f rpm\n", script.c_str(), options.from);
+        return false;
     }
     return true;
 }
@@ -63,13 +76,13 @@ int main(int argc, char **argv) {
     for (int i = 2; valid && i + 1 < argc; i += 2) {
         const std::string option = argv[i], value = argv[i + 1];
         if (option == "--stock") stock = value;
-        else if (option == "--from") options.from = std::atof(value.c_str());
-        else if (option == "--to") options.to = std::atof(value.c_str());
-        else if (option == "--step") options.step = std::atof(value.c_str());
+        else if (option == "--from") options.from = number(value);
+        else if (option == "--to") options.to = number(value);
+        else if (option == "--step") options.step = number(value);
         else if (option == "--tuning") options.tuning = value;
         else valid = false;
     }
-    valid = valid && options.from > 0 && options.step > 0
+    valid = valid && options.from > 0 && options.step > 0 && options.to >= options.from && std::isfinite(options.to)
         && (options.tuning == "on" || options.tuning == "off" || options.tuning == "script");
     if (!valid) {
         std::fprintf(stderr, "usage: %s <engine.mr> [--stock <engine.mr>] [--from RPM] [--to RPM] [--step RPM]\n"

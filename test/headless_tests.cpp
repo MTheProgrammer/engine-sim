@@ -9,7 +9,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -73,6 +77,46 @@ Result run(const std::string &script, const std::string &scenario, unsigned seed
 }
 
 const double kAtm = units::pressure(1.0, units::atm);
+
+const char *const GmLs = "engines/atg-video-2/07_gm_ls.mr";
+
+void load(headless::Run *run, const std::string &script) {
+    std::string error;
+    ASSERT_TRUE(run->load(script, ENGINE_SIM_ES_DIR, ENGINE_SIM_ASSETS_DIR, 1, &error)) << script << ": " << error;
+}
+
+// Loads the GM LS with `text` added after `anchor` in its script.
+void loadChanged(headless::Run *run, const std::string &anchor, const std::string &text) {
+    namespace fs = std::filesystem;
+    std::stringstream script;
+    script << std::ifstream(std::string(ENGINE_SIM_ASSETS_DIR) + "/" + GmLs).rdbuf();
+    std::string changed = script.str();
+    const size_t place = changed.find(anchor);
+    ASSERT_NE(place, std::string::npos) << anchor;
+    changed.insert(place + anchor.size(), text);
+
+    const std::string name = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    const fs::path folder = fs::temp_directory_path() / ("engine_sim_" + name);
+    fs::create_directories(folder);
+    std::ofstream(folder / "changed.mr") << changed;
+    std::string error;
+    const bool loaded = run->load((folder / "changed.mr").generic_string(), ENGINE_SIM_ES_DIR, ENGINE_SIM_ASSETS_DIR, 1, &error);
+    fs::remove_all(folder);
+    ASSERT_TRUE(loaded) << error;
+}
+
+PistonEngineSimulator *simulator(const headless::Run &run) {
+    return static_cast<PistonEngineSimulator *>(run.simulator());
+}
+
+int loudest(const std::vector<int16_t> &audio, double t0, double t1) {
+    int peak = 0;
+    const size_t end = std::min(audio.size(), static_cast<size_t>(t1 * headless::AudioSampleRate));
+    for (size_t i = static_cast<size_t>(t0 * headless::AudioSampleRate); i < end; ++i) {
+        peak = std::max(peak, std::abs(static_cast<int>(audio[i])));
+    }
+    return peak;
+}
 
 }  // namespace
 
@@ -362,4 +406,88 @@ TEST(HeadlessTests, FewerGasStepsKeepTheTorque) {
     const double full = torque(8);
     EXPECT_GT(full, 100);
     EXPECT_NEAR(torque(4) / full, 1.0, 0.03);
+}
+
+TEST(HeadlessTests, TunedTorqueHoldsAtFewerGasSteps) {
+    // Waves that made energy would run away with longer steps.
+    const auto torque = [](int steps) {
+        headless::Run r;
+        load(&r, "engines/atg-video-2/10_lfa_v10.mr");
+        if (r.simulator() == nullptr) return 0.0;
+        simulator(r)->setPipeTuning(true);
+        simulator(r)->setFluidSimulationSteps(steps);
+        return r.fullLoadTorque(5000);
+    };
+    const double reference = torque(8);
+    EXPECT_GT(reference, 100.0);
+    EXPECT_NEAR(torque(2), reference, 0.15 * reference);
+}
+
+TEST(HeadlessTests, AScriptSetsTheMechanicalVolume) {
+    headless::Run r;
+    loadChanged(&r, "name: \"GM LS\",", " mechanical_volume: 0.25,");
+    ASSERT_NE(r.simulator(), nullptr);
+    EXPECT_FLOAT_EQ(r.simulator()->synthesizer().getAudioParameters().mechanicalVolume, 0.25f);
+}
+
+TEST(HeadlessTests, AScriptTunesThePipes) {
+    headless::Run r;
+    loadChanged(&r, "exhaust_system_parameters es_params(", " pipe_tuning: 1.0,");
+    ASSERT_NE(r.engine(), nullptr);
+    for (int i = 0; i < r.engine()->getCylinderCount(); ++i) EXPECT_TRUE(r.engine()->getChamber(i)->getPipeTuning());
+}
+
+TEST(HeadlessTests, HardValvesDoNotDrownTheEngine) {
+    // The VTEC's lobes end at a slope: its valves land several times harder than other engines'.
+    const auto level = [](float mechanicalVolume) {
+        headless::Run r;
+        load(&r, "engines/atg-video-1/05_honda_vtec.mr");
+        if (r.simulator() == nullptr) return 0.0;
+        Synthesizer::AudioParameters audio = r.simulator()->synthesizer().getAudioParameters();
+        audio.mechanicalVolume = mechanicalVolume;
+        r.simulator()->synthesizer().setAudioParameters(audio);
+        r.play({{0, 1.0, 7500}, {1.5, 1.0, 7500}});
+        double sum = 0;
+        const std::vector<int16_t> &engine = r.engineAudio();
+        const size_t start = engine.size() / 2;
+        for (size_t i = start; i < engine.size(); ++i) sum += double(engine[i]) * engine[i];
+        return std::sqrt(sum / double(engine.size() - start));
+    };
+    const double without = level(0);
+    EXPECT_GT(without, 0.0);
+    EXPECT_LT(level(1), 5 * without);
+}
+
+TEST(HeadlessTests, AnEngineAtRestIsSilent) {
+    headless::Run r;
+    load(&r, GmLs);
+    ASSERT_NE(r.engine(), nullptr);
+    r.engine()->getIgnitionModule()->m_enabled = false;
+    r.play({{0, 0.0, 0}, {3, 0.0, 0}}, [&](double, const headless::Key &) { r.simulator()->m_starterMotor.m_enabled = false; });
+    EXPECT_LE(loudest(r.engineAudio(), 2, 3), 1);
+}
+
+TEST(HeadlessTests, ANewStepRateLeavesTheMeanPressure) {
+    // The turbocharged engine's collectors are far above one atmosphere.
+    headless::Run r;
+    load(&r, "engines/atg-video-2/03_2jz_gte.mr");
+    ASSERT_NE(r.simulator(), nullptr);
+    simulator(r)->setPipeTuning(true);
+    r.play({{0, 1.0, 5000}, {2, 1.0, 5000}});
+    const double before = simulator(r)->getMeanExhaustPressure(0);
+    EXPECT_GT(before, 1.2 * kAtm);
+    r.simulator()->setSimulationFrequency(r.engine()->getSimulationFrequency() * 9 / 10);
+    EXPECT_NEAR(simulator(r)->getMeanExhaustPressure(0), before, 0.25 * before);
+}
+
+TEST(HeadlessTests, MeasuringTorqueLeavesNoSound) {
+    headless::Run r;
+    load(&r, GmLs);
+    ASSERT_NE(r.simulator(), nullptr);
+    r.fullLoadTorque(3000);
+    r.play({{0, 1.0, 3000}, {0.2, 1.0, 3000}});
+    EXPECT_GT(r.audio().size(), 0u);
+    EXPECT_EQ(r.audio().size(), r.exhaustAudio().size());
+    EXPECT_EQ(r.audio().size(), r.intakeAudio().size());
+    EXPECT_EQ(r.audio().size(), r.engineAudio().size());
 }
