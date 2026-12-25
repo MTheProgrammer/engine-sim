@@ -15,13 +15,14 @@ Always pass `-R MTheProgrammer/engine-sim` to `gh`: this is a fork, and without 
 ```bash
 git fetch --tags --prune origin
 git status -sb                                                       # clean, on master, level with origin/master
-gh run list -R MTheProgrammer/engine-sim --branch master --commit "$(git rev-parse HEAD)"
+gh run list -R MTheProgrammer/engine-sim --branch master --commit "$(git rev-parse HEAD)" --json databaseId,name
+gh run view <id> -R MTheProgrammer/engine-sim --json jobs --jq '.jobs[] | [.conclusion, .name] | @tsv'   # for each run
 gh pr list -R MTheProgrammer/engine-sim                              # anything that should go in first?
 ```
 
-Stop and say so if the tree is dirty, HEAD is not `origin/master`, or a Linux or Windows job is not green. The macOS jobs
-are `continue-on-error`, so a run can be green with macOS failed or never started: run `scripts/check.sh` on a Mac and
-say which of the two covers macOS.
+Stop and say so if the tree is dirty, HEAD is not `origin/master`, or a Linux or Windows job did not succeed. Go by the
+jobs, not by the run: GitHub often has no macOS runner, which cancels those jobs and marks the whole run `failure`.
+macOS itself is covered by such a job that did succeed, or by `scripts/check.sh` on a Mac: say which.
 
 ## 2. Range and version
 

@@ -45,5 +45,5 @@ depart from one.
 - MSVC finds what clang forgives: include `<algorithm>`, `<array>`, `<string>` where they are used.
 - Sound cannot be judged from the code. `engine_render` measures peak, clipping and level; whether it sounds right is
   for a person with the application open. Say which of the two was done.
-- The macOS jobs in CI are `continue-on-error`: they can be red or stay queued without blocking. Linux and Windows
-  must pass.
+- The macOS jobs in CI can stay queued, or be cancelled for want of a runner, which marks the whole run failed. That does
+  not block: go by the jobs. Linux and Windows must pass.
