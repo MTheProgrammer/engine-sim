@@ -190,6 +190,8 @@ public node diablo_vt_v12 {
 
     engine engine(
         name: "Diablo VT 6.0 V12",
+        // Timing drive: a chain, faint: the default timing_volume and timing_teeth (estimates).
+        timing_drive: "chain",
         starter_torque: 200 * units.lb_ft,
         starter_speed: 250 * units.rpm,
         redline: 7500 * units.rpm,

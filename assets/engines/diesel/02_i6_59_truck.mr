@@ -160,6 +160,11 @@ public node i6_59_truck_diesel {
 
     engine engine(
         name: "5.9 L I6 turbo diesel [truck]",
+        // Timing drive: gears, whose low whine is heard, as in the Cummins 6BT of this size; 36 teeth (listing of
+        // Interstate-McBee M-3929027). The level is an estimate.
+        timing_drive: "gears",
+        timing_volume: 12.0,
+        timing_teeth: 36,
         starter_torque: 400 * units.lb_ft,
         starter_speed: 220 * units.rpm,
         redline: 2600 * units.rpm,

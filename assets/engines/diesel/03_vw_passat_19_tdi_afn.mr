@@ -160,6 +160,11 @@ public node vw_passat_19_tdi_afn {
 
     engine engine(
         name: "VW Passat 1.9 TDI [AFN, I4 turbo diesel]",
+        // Timing drive: a toothed belt, almost silent. 22 teeth: the gear of VW's 1Z and AFN (part 028 105 263).
+        // The level is an estimate.
+        timing_drive: "belt",
+        timing_volume: 0.1,
+        timing_teeth: 22,
         starter_torque: 200 * units.lb_ft,
         starter_speed: 250 * units.rpm,
         redline: 4500 * units.rpm,

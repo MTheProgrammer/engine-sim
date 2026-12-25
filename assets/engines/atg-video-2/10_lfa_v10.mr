@@ -137,6 +137,8 @@ public node lr_gue_v10 {
 
     engine engine(
         name: "1LR-GUE [V10]",
+        // Timing drive: a chain, faint: the default timing_volume and timing_teeth (estimates).
+        timing_drive: "chain",
         starter_torque: 100 * units.lb_ft,
         starter_speed: 200 * units.rpm,
         redline: 9000 * units.rpm,

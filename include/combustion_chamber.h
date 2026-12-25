@@ -94,6 +94,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
 
         void ignite();
         void startInjection(double fuelMass, double injectionRate);
+        bool isInjecting() const { return m_dieselEvent.active && m_dieselEvent.injectionRemaining > 0; }
         double getLastInjectionMass() const { return m_lastInjectionMass; }
         double getTotalInjectedMass() const { return m_totalInjectedMass; }
         void resetTotalInjectedMass() { m_totalInjectedMass = 0; }

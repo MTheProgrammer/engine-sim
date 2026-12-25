@@ -22,6 +22,8 @@ public node chev_truck_454 {
 
     engine engine(
         name: "Chev. 454 V8",
+        // Timing drive: a chain, faint: the default timing_volume and timing_teeth (estimates).
+        timing_drive: "chain",
         starter_torque: 200 * units.lb_ft,
         redline: 5500 * units.rpm,
         fuel: fuel(

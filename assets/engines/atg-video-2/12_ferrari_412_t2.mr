@@ -158,6 +158,10 @@ public node ferrari_412_t2_v12 {
 
     engine engine(
         name: "Ferrari 412 T2 [V12]",
+        // Timing drive: gears are assumed, as usual in Formula 1 then. Level and teeth are estimates; at this
+        // engine's speed a little is much.
+        timing_drive: "gears",
+        timing_volume: 1.5,
         starter_torque: 70 * units.lb_ft,
         starter_speed: 500 * units.rpm,
         redline: 18000 * units.rpm,

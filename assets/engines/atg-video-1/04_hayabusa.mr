@@ -108,6 +108,8 @@ public node hayabusa_i4 {
 
     engine engine(
         name: "Suzuki Hayabusa I4",
+        // Timing drive: a chain, faint: the default timing_volume and timing_teeth (estimates).
+        timing_drive: "chain",
         starter_torque: 70 * units.lb_ft,
         starter_speed: 500 * units.rpm,
         redline: 11000 * units.rpm,

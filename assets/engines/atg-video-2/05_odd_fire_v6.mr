@@ -125,6 +125,8 @@ public node odd_fire_v6_90 {
 
     engine engine(
         name: "Generic Odd-fire V6 (Common Rod Jnl.)",
+        // Timing drive: a chain is assumed: the default timing_volume and timing_teeth (estimates).
+        timing_drive: "chain",
         starter_torque: 70 * units.lb_ft,
         starter_speed: 500 * units.rpm,
         redline: 5500 * units.rpm,

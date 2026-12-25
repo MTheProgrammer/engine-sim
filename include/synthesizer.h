@@ -41,6 +41,7 @@ class Synthesizer {
             float turboMuffling = 1.0f;  // of what a turbine takes from its exhaust's sound (setExhaust)
             float blockVolume = 1.0f;    // combustion noise
             float mechanicalVolume = 1.0f;  // valves, piston slap, the timing drive
+            float timingVolume = 1.0f;   // of the timing drive alone, beside mechanicalVolume
             float intakeVolume = 1.0f;
             float pipeVolume = 1.0f;     // of the exhaust pipes' waves, which the impulse response doesn't filter
             // The input low-pass (was a hard-coded 1900 Hz): what passes of the simulated exhaust

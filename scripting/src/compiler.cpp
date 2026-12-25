@@ -1,5 +1,7 @@
 #include "../include/compiler.h"
 
+#include <cstdio>
+
 thread_local es_script::Compiler::Output *es_script::Compiler::s_executing = nullptr;
 
 es_script::Compiler::Compiler() {
@@ -69,7 +71,7 @@ es_script::Compiler::Output es_script::Compiler::execute() {
     s_executing = outer;
 
     if (!result) {
-        // Todo: Runtime error
+        std::fprintf(stderr, "script error: %s\n", m_program.getRuntimeError().c_str());
     }
 
     return m_output;

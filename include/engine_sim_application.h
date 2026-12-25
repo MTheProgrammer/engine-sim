@@ -4,6 +4,7 @@
 #include "geometry_generator.h"
 #include "simulator.h"
 #include "engine.h"
+#include "engine_layout.h"
 #include "simulation_object.h"
 #include "ui_manager.h"
 #include "dynamometer.h"
@@ -26,6 +27,7 @@
 #include "delta.h"
 #include "dtv.h"
 
+#include <memory>
 #include <vector>
 
 class EngineSimApplication {
@@ -90,6 +92,7 @@ class EngineSimApplication {
         ysVector getBlue() const { return m_blue; }
 
         const SimulationObject::ViewParameters &getViewParameters() const;
+        bool showsAccessories() const { return m_showAccessories; }  // the parts EngineLayout places
         void setViewLayer(int view) { m_viewParameters.Layer0 = view; }
 
         dbasic::AssetManager *getAssetManager() { return &m_assetManager; }
@@ -121,6 +124,8 @@ class EngineSimApplication {
         virtual void process(float dt);
         virtual void render();
 
+        std::unique_ptr<EngineLayout> m_layout;  // of m_iceEngine
+        bool m_showAccessories = true;
         float m_displayAngle;
         float m_displayHeight;
         int m_gameWindowHeight;

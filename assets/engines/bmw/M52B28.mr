@@ -175,6 +175,8 @@ public node M52B28 {
 
     engine engine(
         name: "BMW M52B28",
+        // Timing drive: a chain, faint: the default timing_volume and timing_teeth (estimates).
+        timing_drive: "chain",
         starter_torque: 150 * units.lb_ft,
         starter_speed: 500 * units.rpm,
         redline: 7000 * units.rpm,

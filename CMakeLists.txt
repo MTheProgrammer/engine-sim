@@ -42,11 +42,11 @@ if (ENGINE_SIM_GUI)
     add_subdirectory(dependencies/delta-studio)
 
     set(ENGINE_SIM_APP_NAMES
-        afr_cluster turbo_cluster combustion_chamber_object connecting_rod_object crankshaft_object cylinder_bank_object
+        accessory_object afr_cluster turbo_cluster combustion_chamber_object connecting_rod_object crankshaft_object cylinder_bank_object
         cylinder_head_object cylinder_pressure_gauge cylinder_temperature_gauge engine_sim_application engine_view
-        firing_order_display fuel_cluster gauge geometry_generator info_cluster labeled_gauge load_simulation_cluster
-        main mixer_cluster oscilloscope oscilloscope_cluster performance_cluster piston_object right_gauge_cluster
-        shaders simulation_object throttle_display ui_button ui_element ui_manager ui_math ui_utilities)
+        firing_order_display fuel_cluster gauge geometry_generator info_cluster injection_pump_object labeled_gauge load_simulation_cluster
+        main mixer_cluster oscilloscope oscilloscope_cluster performance_cluster pipes_object piston_object right_gauge_cluster
+        shaders simulation_object throttle_display timing_drive_object turbocharger_object ui_button ui_element ui_manager ui_math ui_utilities)
     set(ENGINE_SIM_APP_SOURCES)
     foreach (name ${ENGINE_SIM_APP_NAMES})
         list(APPEND ENGINE_SIM_APP_SOURCES src/${name}.cpp)

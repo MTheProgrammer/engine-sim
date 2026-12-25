@@ -37,6 +37,9 @@ public node radial_5 {
 
     engine engine(
         name: "Radial 5",
+        // Timing drive: gears to a cam ring, as in most radials. Level and teeth are estimates.
+        timing_drive: "gears",
+        timing_volume: 12.0,
         starter_torque: 150 * units.lb_ft,
         starter_speed: 500 * units.rpm,
         redline: 3000 * units.rpm,

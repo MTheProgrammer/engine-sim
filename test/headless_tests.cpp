@@ -4,6 +4,7 @@
 
 #include "headless_run.h"
 
+#include "engine_layout.h"
 #include "piston_engine_simulator.h"
 
 #include <algorithm>
@@ -434,6 +435,107 @@ TEST(HeadlessTests, AScriptSetsTheMechanicalVolume) {
     EXPECT_FLOAT_EQ(r.simulator()->synthesizer().getAudioParameters().mechanicalVolume, 0.25f);
 }
 
+TEST(HeadlessTests, AScriptSetsTheTimingDrive) {
+    headless::Run r;
+    load(&r, GmLs);  // sets neither
+    ASSERT_NE(r.simulator(), nullptr);
+    EXPECT_FLOAT_EQ(r.simulator()->synthesizer().getAudioParameters().timingVolume, 1.0f);
+    EXPECT_EQ(r.engine()->getTimingTeeth(), 21);
+
+    loadChanged(&r, "name: \"GM LS\",", " timing_volume: 6.5, timing_teeth: 34,");
+    ASSERT_NE(r.simulator(), nullptr);
+    EXPECT_FLOAT_EQ(r.simulator()->synthesizer().getAudioParameters().timingVolume, 6.5f);
+    EXPECT_FLOAT_EQ(r.simulator()->synthesizer().getAudioParameters().mechanicalVolume, 1.0f);
+    EXPECT_EQ(r.engine()->getTimingTeeth(), 34);
+}
+
+TEST(HeadlessTests, AScriptNamesTheTimingDrive) {
+    headless::Run r;
+    loadChanged(&r, "name: \"GM LS\",", " timing_teeth: 34,");
+    ASSERT_NE(r.engine(), nullptr);
+    EXPECT_EQ(r.engine()->getTimingDrive(), Engine::TimingDrive::Chain);
+    load(&r, "engines/diesel/02_i6_59_truck.mr");
+    EXPECT_EQ(r.engine()->getTimingDrive(), Engine::TimingDrive::Gears);
+    load(&r, "engines/atg-video-2/03_2jz.mr");
+    EXPECT_EQ(r.engine()->getTimingDrive(), Engine::TimingDrive::Belt);
+}
+
+TEST(HeadlessTests, GearsMesh) {
+    // Where they touch, one has a tooth and the other a gap, wherever the crankshaft is.
+    const auto tooth = [](const EngineLayout::Gear &g, double at, double crank) {
+        const double x = (at - g.angle(crank)) * g.teeth / (2 * constants::pi);
+        return x - std::floor(x);
+    };
+    EngineLayout::Gear pinion;
+    pinion.radius = 0.02;
+    pinion.teeth = 21;
+    const double at = 0.7;
+    const EngineLayout::Vec way = { std::cos(at), std::sin(at) };
+    const EngineLayout::Gear wheel = EngineLayout::mesh(pinion, way * 0.05, 0.03, 32);
+    const EngineLayout::Gear ring = EngineLayout::meshRing(wheel, EngineLayout::Vec(), 0.08, 84);
+    EXPECT_NEAR(wheel.ratio, -21.0 / 32, 1E-12);
+    EXPECT_NEAR(ring.ratio, -21.0 / 84, 1E-12);
+    for (double crank = 0; crank < 7; crank += 0.13) {
+        double sum = tooth(pinion, at, crank) + tooth(wheel, at + constants::pi, crank);
+        EXPECT_NEAR(sum - std::floor(sum), 0.5, 1E-6);
+        const double apart = tooth(ring, at, crank) - tooth(wheel, at, crank);
+        EXPECT_NEAR(apart - std::floor(apart), 0.5, 1E-6);
+    }
+}
+
+TEST(HeadlessTests, TheTimingDriveDoesNotWhistle) {
+    // How far the drive's tone, at 21 x crank speed, is above the sound around it (dB) as the EJ25 pulls from 5600 to
+    // 6500 rpm. At ten times the volume, as it once was, it passed for a turbocharger.
+    const auto tone = [](float timingVolume) {  // negative: the script's
+        headless::Run r;
+        load(&r, "engines/atg-video-2/01_subaru_ej25_eh.mr");
+        if (r.simulator() == nullptr) return 0.0;
+        Synthesizer::AudioParameters audio = r.simulator()->synthesizer().getAudioParameters();
+        if (timingVolume >= 0) audio.timingVolume = timingVolume;
+        r.simulator()->synthesizer().setAudioParameters(audio);
+        std::vector<headless::Key> keys;
+        for (const headless::Key &key : headless::scenario("pull")) {
+            if (key.time <= 8.0) keys.push_back(key);
+        }
+        r.play(keys);
+
+        // The spectrum over the crankshaft's angle, where the tone stands still: orders 18 to 24, in short windows.
+        constexpr double Pi = 3.14159265358979, Rate = headless::AudioSampleRate, Step = 0.05;
+        constexpr int Orders = 121, Middle = 60, Window = 4410;
+        const std::vector<int16_t> &x = r.audio();
+        std::vector<double> power(Orders, 0.0);
+        const size_t end = std::min(x.size(), static_cast<size_t>(8.0 * Rate));
+        for (size_t start = static_cast<size_t>(7.0 * Rate); start + Window <= end; start += Window / 2) {
+            for (int i = 0; i < Orders; ++i) {
+                double re = 0, im = 0;
+                for (int j = 0; j < Window; ++j) {
+                    const double t = static_cast<double>(start + j) / Rate - 3.0;  // the pull is from 3 s to 8 s
+                    const double revolutions = (2000 * t + 450 * t * t) / 60;
+                    const double phase = 2 * Pi * (21 + (i - Middle) * Step) * revolutions;
+                    const double v = x[start + j] * (0.5 - 0.5 * std::cos(2 * Pi * j / Window));
+                    re += v * std::cos(phase);
+                    im += v * std::sin(phase);
+                }
+                power[i] += re * re + im * im;
+            }
+        }
+        double at = 0, around = 0;
+        int count = 0;
+        for (int i = 0; i < Orders; ++i) {
+            const int off = std::abs(i - Middle);
+            if (off <= 4) at = std::max(at, power[i]);
+            if (off >= 12) {
+                around += power[i];
+                ++count;
+            }
+        }
+        return 10 * std::log10(at / (around / count));
+    };
+    EXPECT_LT(tone(-1), 6.0);
+    EXPECT_LT(tone(1), 6.0);
+    EXPECT_GT(tone(10), 15.0);  // and this would hear it
+}
+
 TEST(HeadlessTests, AScriptTunesThePipes) {
     headless::Run r;
     loadChanged(&r, "exhaust_system_parameters es_params(", " pipe_tuning: 1.0,");
@@ -513,6 +615,48 @@ class BundledEngines : public ::testing::TestWithParam<std::string> {};
 TEST_P(BundledEngines, Loads) {
     headless::Run r;
     load(&r, GetParam());
+}
+
+TEST_P(BundledEngines, HaveALayoutToDraw) {
+    using Vec = EngineLayout::Vec;
+    headless::Run r;
+    load(&r, GetParam());
+    ASSERT_NE(r.engine(), nullptr);
+    const EngineLayout layout(r.engine());
+    const auto check = [](const EngineLayout::Path &path, size_t least) {
+        EXPECT_GE(path.size(), least);
+        for (const Vec &p : path) {
+            ASSERT_TRUE(std::isfinite(p.x) && std::isfinite(p.y));
+            ASSERT_LT(p.length(), 2.0);
+        }
+    };
+    ASSERT_EQ(layout.getBanks().size(), static_cast<size_t>(r.engine()->getCylinderBankCount()));
+    for (const EngineLayout::Bank &bank : layout.getBanks()) {
+        check(bank.runner, 2);
+        check(bank.header, 2);
+        check(bank.tailpipe, layout.isRadial() ? 0 : 2);
+        check(bank.chargePipe, layout.isRadial() ? 0 : 2);
+    }
+
+    // Belts and chains touch every sprocket; the camshafts and the pump turn at half the crankshaft's speed.
+    const bool gears = r.engine()->getTimingDrive() == Engine::TimingDrive::Gears;
+    EXPECT_EQ(layout.getGears().empty(), !gears);
+    EXPECT_EQ(layout.getLoops().size(), gears ? 0 : layout.getBanks().size());
+    for (const EngineLayout::Loop &loop : layout.getLoops()) {
+        check(loop.path, 3);
+        for (const EngineLayout::Gear &sprocket : loop.sprockets) {
+            double nearest = 1E9;
+            for (const Vec &p : loop.path) nearest = std::min(nearest, std::fabs((p - sprocket.center).length() - sprocket.radius));
+            EXPECT_LT(nearest, 1E-3);
+        }
+    }
+    if (gears && !layout.isRadial()) {
+        EXPECT_NEAR(layout.getGears().back().ratio, 0.5, 1E-9);
+    }
+    EXPECT_EQ(layout.hasPump(), r.engine()->isCompressionIgnition());
+    if (layout.hasPump()) {
+        EXPECT_NEAR(layout.getPump().ratio, 0.5, 1E-9);
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(Scripts, BundledEngines, ::testing::ValuesIn(bundledEngines()),
