@@ -20,7 +20,9 @@ public:
 
 protected:
     double m_gamma;
-    double m_throttlePosition;
+    double m_throttlePosition;    // where the control wants the plate
+    double m_linkagePosition;     // on its way there
+    double m_platePosition;
 };
 
 #endif /* ATG_ENGINE_SIM_DIRECT_THROTTLE_LINKAGE_H */

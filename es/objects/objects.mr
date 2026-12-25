@@ -72,8 +72,8 @@ public node fuel => __engine_sim__fuel {
     input ignition_delay_a [float]: 0.08 * units.sec / 1000.0;
     input ignition_delay_pressure_exponent [float]: 1.02;
     input ignition_delay_activation_temperature [float]: 4650.0;
-    input premixed_burn_fraction [float]: 0.8;              // of the fuel injected during the delay
-    input premixed_burn_time [float]: 0.25 * units.sec / 1000.0;
+    input premixed_burn_fraction [float]: 0.8;              // of the fuel injected during the delay, when lean
+    input premixed_burn_time [float]: 0.45 * units.sec / 1000.0;
     input diffusion_burn_rate [float]: 120.0;               // 1/s per unit of turbulence
     input latent_heat [float]: 250.0 * units.kJ / units.kg;
     alias output __out [fuel_channel];
@@ -89,7 +89,7 @@ public node diesel_fuel {
     input ignition_delay_a: 0.08 * units.sec / 1000.0;
     input ignition_delay_activation_temperature: 4650.0;
     input premixed_burn_fraction: 0.8;
-    input premixed_burn_time: 0.25 * units.sec / 1000.0;
+    input premixed_burn_time: 0.45 * units.sec / 1000.0;
     input diffusion_burn_rate: 120.0;
     alias output __out:
         fuel(

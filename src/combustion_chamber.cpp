@@ -379,6 +379,12 @@ void CombustionChamber::startInjection(double fuelMass, double injectionRate) {
     }
 
     m_dieselEvent.active = true;
+
+    // No two cycles are alike.
+    constexpr double DelayVariation = 0.1;
+    constexpr double PremixedVariation = 0.25;
+    m_dieselEvent.ignitionThreshold = 1.0 + DelayVariation * m_random.bipolar();
+    m_dieselEvent.premixedShare = 1.0 + PremixedVariation * m_random.bipolar();
     m_dieselEvent.injectionRemaining = fuelMass;
     m_dieselEvent.injectionRate = injectionRate;
     m_dieselEvent.trapped_o2_n = m_system.n_o2();
@@ -436,10 +442,16 @@ void CombustionChamber::updateDieselEvent(double dt) {
             e.delayIntegral += dt / m_fuel->ignitionDelay(m_system.temperature(), m_system.pressure());
         }
 
-        if (e.delayIntegral >= 1.0) {
-            // Auto-ignition: what mixed during the delay goes up at once.
+        if (e.delayIntegral >= e.ignitionThreshold) {
+            // Auto-ignition: what mixed during the delay goes up in a moment.
             e.ignited = true;
-            e.premixed_n = m_fuel->getPremixedBurnFraction() * m_system.n_fuel();
+            // The richer it is, the less of it has mixed well enough (the shape of Watson's correlation).
+            constexpr double RichnessExponent = 0.37;
+            const double richness = clamp(
+                m_system.n_fuel() * m_fuel->getO2PerFuel() / std::fmax(e.trapped_o2_n, 1E-12));
+            const double mixed = 1.0 - std::pow(richness, RichnessExponent);
+            e.premixed_n = std::fmin(
+                m_fuel->getPremixedBurnFraction() * mixed * e.premixedShare, 1.0) * m_system.n_fuel();
             m_lit = true;
             m_litLastFrame = true;
         }
@@ -452,8 +464,12 @@ void CombustionChamber::updateDieselEvent(double dt) {
         constexpr double BurntOutFraction = 1E-3;
 
         const double n_fuel = m_system.n_fuel();
-        const double premixed = std::fmin(e.premixed_n, n_fuel)
-            * (1 - std::exp(-dt / m_fuel->getPremixedBurnTime()));
+        // The flame spreads from where it lit: burnt by the time t is 1 - exp(-(t / T)^2), so the pressure's rise
+        // starts smoothly.
+        const double t0 = e.burnTime / m_fuel->getPremixedBurnTime();
+        const double t1 = (e.burnTime + dt) / m_fuel->getPremixedBurnTime();
+        e.burnTime += dt;
+        const double premixed = std::fmin(e.premixed_n, n_fuel) * (1 - std::exp(t0 * t0 - t1 * t1));
         e.premixed_n = std::fmax(e.premixed_n - premixed, 0.0);
 
         const double turbulence = std::fmax(

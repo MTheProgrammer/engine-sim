@@ -7,9 +7,9 @@ namespace {
     // The block's main ringing for a half-litre cylinder (Hz), the other modes relative to it, their weights, and the
     // sharpness of all of them. Bandwidth above the simulation's own is only the resampling's images: cut.
     constexpr double kBlockFrequency = 1500.0;
-    constexpr double kBlockModes[3] = { 0.55, 1.0, 1.75 };
-    constexpr float kBlockWeights[3] = { 0.5f, 1.0f, 0.7f };
-    constexpr float kBlockQ = 1.4f;
+    constexpr double kBlockModes[EngineNoise::BlockModes] = { 0.42, 0.63, 0.81, 1.0, 1.37, 1.79 };
+    constexpr float kBlockWeights[EngineNoise::BlockModes] = { 0.8f, 1.0f, 0.9f, 0.8f, 0.6f, 0.4f };
+    constexpr float kBlockQ = 5.0f;
     constexpr float kBlockLowPass = 4500.0f;
 
     // A pipe open at its mouth, closed by the valves: quarter-wave resonances, the odd multiples of the first.
@@ -24,7 +24,7 @@ namespace {
 
     // Levels: output per unit of input. Above the knees (in the inputs' units) the inputs are compressed: the block
     // yields little more to a harder knock.
-    constexpr float kBlockGain = 0.04f;
+    constexpr float kBlockGain = 0.025f;
     constexpr float kBlockKnee = 20.0f;
     constexpr float kIntakeGain = 0.8f;
     constexpr float kIntakeKnee = 1.0f;
@@ -49,9 +49,11 @@ void EngineNoise::initialize(const Parameters &params, double sampleRate, uint32
     const double block = kBlockFrequency * std::cbrt(0.5E-3 / std::max(params.cylinderVolume, 1E-5));
     const double pipe = std::clamp(
         kSpeedOfSound / (4.0 * std::max(params.intakeLength, 0.05)), kMinPipeFrequency, kMaxPipeFrequency);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < BlockModes; ++i) {
         m_block[i] = TurboSound::Biquad();
         m_block[i].bandPass(static_cast<float>(block * kBlockModes[i]), kBlockQ, rate);
+    }
+    for (int i = 0; i < 3; ++i) {
         m_pipe[i] = TurboSound::Biquad();
         m_pipe[i].bandPass(static_cast<float>(pipe * kPipeModes[i]), kPipeQ, rate);
     }
@@ -76,8 +78,10 @@ EngineNoise::Output EngineNoise::render(const EngineNoiseInput &input) {
     const float knock = m_blockLowPass.f(compress(input.knock, kBlockKnee));
     const float induction = compress(input.induction * m_flowScale, kIntakeKnee);
     float pipe = 0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < BlockModes; ++i) {
         output.block += kBlockWeights[i] * m_block[i].f(knock);
+    }
+    for (int i = 0; i < 3; ++i) {
         pipe += kPipeWeights[i] * m_pipe[i].f(induction);
     }
     output.block *= kBlockGain;

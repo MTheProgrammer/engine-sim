@@ -20,7 +20,7 @@ PistonEngineSimulator::PistonEngineSimulator() {
     m_fluidSimulationSteps = 8;
     m_airDrawn = 0;
     m_lastGasPressure = -1;
-    m_lastAirFlow = 0;
+    m_airFlow[0] = m_airFlow[1] = 0;
 }
 
 PistonEngineSimulator::~PistonEngineSimulator() {
@@ -492,16 +492,23 @@ void PistonEngineSimulator::writeToSynthesizer() {
     }
     if (boosted) airFlow = turboFlow;
 
+    // At rest the flow through an open plate flips its sign from step to step (the pressures are equal but for the
+    // solver's steps): smoothed away, below what the intake sounds at.
+    constexpr double FlowSmoothing = 0.15E-3 * units::sec;
+    const double smoothing = timestep / (FlowSmoothing + timestep);
+    const double lastAirFlow = m_airFlow[1];
+    m_airFlow[0] += smoothing * (airFlow - m_airFlow[0]);
+    m_airFlow[1] += smoothing * (m_airFlow[0] - m_airFlow[1]);
+
     EngineNoiseInput noise;
     if (m_lastGasPressure >= 0) {
         constexpr double BarPerMillisecond = units::bar / (1.0E-3 * units::sec);
         constexpr double PerMillisecond = 1.0 / (1.0E-3 * units::sec);
         noise.knock = static_cast<float>((gasPressure - m_lastGasPressure) / timestep / BarPerMillisecond);
-        noise.induction = static_cast<float>((airFlow - m_lastAirFlow) / timestep / PerMillisecond);
-        noise.airFlow = static_cast<float>(airFlow);
+        noise.induction = static_cast<float>((m_airFlow[1] - lastAirFlow) / timestep / PerMillisecond);
+        noise.airFlow = static_cast<float>(m_airFlow[1]);
     }
     m_lastGasPressure = gasPressure;
-    m_lastAirFlow = airFlow;
 
     synthesizer().writeInput(m_exhaustSamples.data(), m_turboControls.data(), &noise);
 }

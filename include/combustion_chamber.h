@@ -45,10 +45,13 @@ class CombustionChamber : public atg_scs::ForceGenerator {
             bool ignited = false;
             double injectionRemaining = 0;  // kg still to inject
             double injectionRate = 0;       // kg/s
-            double delayIntegral = 0;       // Livengood-Wu: ignition at 1
+            double delayIntegral = 0;       // Livengood-Wu: ignition at about 1
             double injected_n = 0;          // mol injected
             double burned_n = 0;            // mol burned
             double premixed_n = 0;          // mol left for the premixed burn
+            double burnTime = 0;            // since ignition
+            double ignitionThreshold = 1;   // of the delay integral: varies from cycle to cycle, as ...
+            double premixedShare = 1;       // ... does the size of the premixed burn
             double trapped_o2_n = 0;        // mol O2 in the cylinder when the injection started
         };
 

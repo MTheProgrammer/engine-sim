@@ -151,6 +151,66 @@ TEST(HeadlessTests, IdleIsQuieterThanFullLoadAndNothingClips) {
     EXPECT_LT(double(clipped), 0.0005 * double(r.audio.size()));
 }
 
+TEST(HeadlessTests, ThrottlePlateTakesTimeToTravel) {
+    // The control is set once per frame; a plate that jumped with it was heard as a click in the intake.
+    headless::Run r;
+    std::string error;
+    ASSERT_TRUE(r.load("engines/atg-video-2/02_subaru_ej25_uh.mr", ENGINE_SIM_ES_DIR, ENGINE_SIM_ASSETS_DIR, 1, &error))
+        << error;
+    r.play({{0.0, 0.0, 2000}, {0.2, 0.0, 2000}});
+    EXPECT_NEAR(r.engine()->getThrottle(), 1.0, 1E-6);
+
+    r.engine()->setSpeedControl(1.0);
+    double previous = r.engine()->getThrottle(), largestStep = 0;
+    r.simulator()->startFrame(0.1);
+    while (r.simulator()->simulateStep()) {
+        largestStep = std::max(largestStep, std::fabs(r.engine()->getThrottle() - previous));
+        previous = r.engine()->getThrottle();
+    }
+    EXPECT_LT(largestStep, 0.01);
+    EXPECT_LT(previous, 0.02);  // open all the same, a tenth of a second later
+}
+
+TEST(HeadlessTests, DieselKnockIsGradualAndVaries) {
+    headless::Run r;
+    std::string error;
+    ASSERT_TRUE(r.load("engines/diesel/03_vw_passat_19_tdi_afn.mr", ENGINE_SIM_ES_DIR, ENGINE_SIM_ASSETS_DIR, 1, &error))
+        << error;
+    r.play({{0.0, 0.0, 850}, {1.0, 0.0, 850}});
+
+    // The steepest pressure rise of each of one cylinder's cycles.
+    const double dt = 1.0 / r.engine()->getSimulationFrequency();
+    CombustionChamber *chamber = r.engine()->getChamber(0);
+    std::vector<double> rises;
+    double previous = chamber->m_system.pressure(), steepest = 0;
+    bool active = false;
+    for (int frame = 0; frame < 90; ++frame) {
+        r.simulator()->startFrame(1.0 / 60);
+        while (r.simulator()->simulateStep()) {
+            const double p = chamber->m_system.pressure();
+            if (chamber->m_dieselEvent.active) steepest = std::max(steepest, p - previous);
+            else if (active) {
+                rises.push_back(steepest / dt / units::bar / 1000.0);  // bar/ms
+                steepest = 0;
+            }
+            active = chamber->m_dieselEvent.active;
+            previous = p;
+        }
+        r.simulator()->endFrame();
+        while (r.simulator()->synthesizer().pendingInputSamples() > 0) {
+            r.simulator()->synthesizer().renderAudio();
+            r.simulator()->synthesizer().endInputBlock();
+            int16_t block[4096];
+            while (r.simulator()->readAudioOutput(4096, block) > 0) { /* discarded */ }
+        }
+    }
+    ASSERT_GE(rises.size(), 6u);
+    const auto [low, high] = std::minmax_element(rises.begin(), rises.end());
+    EXPECT_GT(*low, 10.0);
+    EXPECT_LT(*high, 65.0);
+    EXPECT_GT(*high, 1.1 * *low);
+}
+
 TEST(HeadlessTests, DieselStartsIdlesAndIsGoverned) {
     const Result r = run("engines/diesel/03_vw_passat_19_tdi_afn.mr", "free");
     ASSERT_FALSE(r.samples.empty());

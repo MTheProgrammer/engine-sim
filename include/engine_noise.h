@@ -30,6 +30,8 @@ struct EngineNoiseInput {
 // for a given seed.
 class EngineNoise {
     public:
+        static constexpr int BlockModes = 6;
+
         struct Parameters {
             double cylinderVolume = 0.5E-3;  // m^3, displaced by one cylinder: larger blocks ring lower
             double displacement = 2.0E-3;    // m^3, of the engine: what its air flow is measured against
@@ -53,7 +55,7 @@ class EngineNoise {
         uint32_t m_noiseState;
         float m_flowScale;
 
-        TurboSound::Biquad m_block[3];
+        TurboSound::Biquad m_block[BlockModes];
         TurboSound::Biquad m_blockLowPass;
         TurboSound::Biquad m_pipe[3];
         TurboSound::Biquad m_rush;

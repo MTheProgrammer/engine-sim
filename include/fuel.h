@@ -34,10 +34,11 @@ class Fuel {
             double ignitionDelayA = 0.08 * units::sec / 1000.0;
             double ignitionDelayPressureExponent = 1.02;
             double ignitionDelayActivationTemperature = 4650.0;
-            // Share of the fuel injected during the delay that burns at once when it ignites (the premixed spike).
+            // Share of the fuel injected during the delay that burns at once when it ignites (the premixed spike)
+            // in a very lean cylinder; less the richer it is.
             double premixedBurnFraction = 0.8;
             // Time constant of the premixed burn.
-            double premixedBurnTime = 0.25 * units::sec / 1000.0;
+            double premixedBurnTime = 0.45 * units::sec / 1000.0;
             // Mixing-controlled burn rate (1/s) per unit of in-cylinder turbulence.
             double diffusionBurnRate = 120.0;
             // Heat taken by the injected fuel as it evaporates.

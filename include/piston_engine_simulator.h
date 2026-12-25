@@ -59,7 +59,7 @@ class PistonEngineSimulator : public Simulator {
         double m_airDrawn;                            // this step's, into the intakes (mol)
 
         double m_lastGasPressure;   // summed over the cylinders, Pa (negative: not known yet)
-        double m_lastAirFlow;       // into the intakes, mol/s
+        double m_airFlow[2];        // into the intakes, mol/s: smoothed once and twice
 
         int m_fluidSimulationSteps;
 };
