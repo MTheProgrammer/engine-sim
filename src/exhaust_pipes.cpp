@@ -31,16 +31,24 @@ namespace {
     // The strongest wave out of a port, as a Mach number.
     constexpr double kStrongestPort = 0.5;
 
+    // An open end is heard by the volume of gas it moves: the same wave is louder from a wider pipe. The units of step()
+    // are those of a wave of this frequency (Hz) from a pipe of this area (m^2).
     constexpr double kReferenceFrequency = 200.0;
+    constexpr double kReferenceArea = 81.0E-4;
 
     // A front can not overtake itself: it becomes a shock, and loses its energy. So a wave's delay changes by no more
     // than this per sample. The highest frequencies die on the way (Hz).
     constexpr double kFastestDelay = 0.3;
     constexpr double kWallCutoff = 1700.0;
 
-    // The hiss of the gas rushing out: with the cube of its Mach number, up to the knee. How that is averaged (s).
-    constexpr double kHiss = 100.0;
-    constexpr double kHissKnee = 0.2;
+    // The hiss of the gas rushing out: the noise of a jet, whose power is (Lighthill)
+    //     K x density of the air x U^8 x area / c^5.
+    // Its spectrum is broad, about a frequency of `kStrouhal` x U / diameter.
+    constexpr double kLighthill = 1.0E-4;
+    constexpr double kStrouhal = 0.2;
+    constexpr double kAirDensity = 1.2, kAirSoundSpeed = 343.0;
+
+    // The time the mean outflow is averaged over (s).
     constexpr double kMeanFlowTime = 0.02;
 }
 
@@ -95,6 +103,7 @@ void ExhaustPipes::initialize(const Parameters &params, double sampleRate, uint3
     m_reflected = 0;
     m_lastOutflow = 0;
     m_meanFlow = 0;
+    m_hiss = 0;
     m_soundSpeed = std::sqrt(kGamma * kAirGasConstant * kColdest);
 }
 
@@ -143,8 +152,26 @@ double ExhaustPipes::step(const double *portFlow, double temperature) {
     m_lastOutflow = outflow;
 
     m_meanFlow += dt / (kMeanFlowTime + dt) * (totalFlow - m_meanFlow);
-    const double through = std::clamp(m_meanFlow / (m_params.tailpipeArea * tailSoundSpeed), 0.0, 1.0);
-    const double mach = std::clamp(through + outflow / (kGamma * kAtmosphere), 0.0, 1.0);
-    const double knee = 1 + std::pow(through / kHissKnee, 3);
-    return radiated + kHiss * kGamma * kAtmosphere * through * through * mach / knee * m_noise.bipolar();
+    const double mach = std::clamp(
+        m_meanFlow / (m_params.tailpipeArea * tailSoundSpeed) + outflow / (kGamma * kAtmosphere), 0.0, 1.0);
+    return m_params.tailpipeArea / kReferenceArea * (radiated + hiss(mach * tailSoundSpeed, tailSoundSpeed));
+}
+
+double ExhaustPipes::hiss(double speed, double soundSpeed) {
+    const double area = m_params.tailpipeArea;
+    const double diameter = std::sqrt(4 * area / constants::pi);
+    const double power =
+        kLighthill * kAirDensity * std::pow(speed, 8) * area / std::pow(kAirSoundSpeed, 5);
+
+    // Both sounds at one metre: of the jet's power over a sphere; and of a wave of 1 Pa at the reference frequency,
+    // which moves the air at the open end by its pressure over the gas's impedance.
+    const double jet = std::sqrt(power * kAirDensity * kAirSoundSpeed / (4 * constants::pi));
+    const double impedance = kGamma * kAtmosphere / soundSpeed;
+    const double wave = kAirDensity * area / impedance * 2 * constants::pi * kReferenceFrequency / (4 * constants::pi);
+
+    // Noise of an rms of 1, before and after its low pass.
+    const double cutoff = 2 * constants::pi * 2 * kStrouhal * speed / diameter / m_sampleRate;
+    const double a = cutoff / (1 + cutoff);
+    m_hiss += a * (std::sqrt(3.0) * m_noise.bipolar() - m_hiss);
+    return (a > 0) ? jet / wave * std::sqrt((2 - a) / a) * m_hiss : 0.0;
 }

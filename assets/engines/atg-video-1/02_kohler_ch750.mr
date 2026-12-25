@@ -79,11 +79,12 @@ public node kohler_ch750 {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(35 * units.mm / 2),  // estimated
         outlet_flow_rate: k_carb(300.0),
         primary_tube_length: 10.0 * units.inch,
         primary_flow_rate: k_carb(200.0),
         velocity_decay: 1.0,
-        volume: 20.0 * units.L
+        length: 2.467 * units.m
     )
 
     exhaust_system exhaust0(
@@ -135,14 +136,16 @@ public node kohler_ch750 {
 
     b0.set_cylinder_head (
         generic_small_engine_head(
-            chamber_volume: 50 * units.cc,
+            chamber_volume: 46.1 * units.cc,  // 9.1:1, of the CH752
+            exhaust_runner_cross_section_area: circle_area(29 * units.mm / 2),  // estimated
             intake_camshaft: camshaft.intake_cam_0,
             exhaust_camshaft: camshaft.exhaust_cam_0
         )
     )
     b1.set_cylinder_head (
         generic_small_engine_head(
-            chamber_volume: 50 * units.cc,
+            chamber_volume: 46.1 * units.cc,  // 9.1:1, of the CH752
+            exhaust_runner_cross_section_area: circle_area(29 * units.mm / 2),  // estimated
             intake_camshaft: camshaft.intake_cam_1,
             exhaust_camshaft: camshaft.exhaust_cam_1,
             flip_display: true

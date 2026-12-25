@@ -28,10 +28,13 @@ class ExhaustPipes {
 
         // One simulation step. portFlow: the gas leaving each cylinder, in m^3/s at atmospheric pressure;
         // temperature: of the gas in the headers (K). Returns the sound pressure at some distance from the open end:
-        // the change of the flow out of it, as the pressure (Pa) of a wave of 200 Hz in the pipe.
+        // the change of the flow out of it, as the pressure (Pa) of a wave of 200 Hz in a pipe of 81 cm^2.
         double step(const double *portFlow, double temperature);
 
     protected:
+        // Of a jet at this speed (m/s), in the units of step(). soundSpeed: in its gas.
+        double hiss(double speed, double soundSpeed);
+
         // A wave on its way through a pipe.
         class Line {
             public:
@@ -59,6 +62,7 @@ class ExhaustPipes {
         double m_reflected = 0;
         double m_lastOutflow = 0;
         double m_meanFlow = 0;
+        double m_hiss = 0;
         double m_soundSpeed = 0;
         Random m_noise;
 };

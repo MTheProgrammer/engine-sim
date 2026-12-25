@@ -94,21 +94,24 @@ public node harley_davidson_shovelhead {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(41 * units.mm / 2),  // 1 3/4 in drag pipes, 40 in long in all
         outlet_flow_rate: k_carb(100.0),
-        primary_tube_length: 70.0 * units.inch,
+        primary_tube_length: 30.0 * units.inch,
         primary_flow_rate: k_carb(100.0),
         velocity_decay: 0.75,
-        volume: 10.0 * units.L
+        length: 1.234 * units.m
     )
 
     exhaust_system exhaust0(
         es_params,
+        tailpipe_length: 0.25 * units.m,
         audio_volume: 1.0 * 0.1,
         impulse_response: ir_lib.minimal_muffling_01
     )
 
     exhaust_system exhaust1(
         es_params,
+        tailpipe_length: 0.25 * units.m,
         audio_volume: 2.0 * 0.1,
         impulse_response: ir_lib.minimal_muffling_01
     )
@@ -162,24 +165,24 @@ public node harley_davidson_shovelhead {
 
     b0.set_cylinder_head (
         generic_small_engine_head(
-            chamber_volume: 100 * units.cc,
+            chamber_volume: 104.7 * units.cc,
             intake_camshaft: camshaft.intake_cam_0,
             exhaust_camshaft: camshaft.exhaust_cam_0,
             flow_attenuation: 2.0,
             intake_runner_cross_section_area: 20.0 * units.cm2,
-            exhaust_runner_cross_section_area: 20.0 * units.cm2
+            exhaust_runner_cross_section_area: circle_area(41 * units.mm / 2)
         )
     )
 
     b1.set_cylinder_head (
         generic_small_engine_head(
             flip_display: true,
-            chamber_volume: 100 * units.cc,
+            chamber_volume: 104.7 * units.cc,
             intake_camshaft: camshaft.intake_cam_1,
             exhaust_camshaft: camshaft.exhaust_cam_1,
             flow_attenuation: 1.0,
             intake_runner_cross_section_area: 20.0 * units.cm2,
-            exhaust_runner_cross_section_area: 20.0 * units.cm2
+            exhaust_runner_cross_section_area: circle_area(41 * units.mm / 2)
         )
     )
 

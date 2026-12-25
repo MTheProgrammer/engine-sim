@@ -19,11 +19,11 @@ private node wires {
 private node ls_v8_head {
     input intake_camshaft;
     input exhaust_camshaft;
-    input chamber_volume: 90 * units.cc;
+    input chamber_volume: 78.3 * units.cc;  // 9.5:1 (LM7), flat pistons
     input intake_runner_volume: 149.6 * units.cc;
     input intake_runner_cross_section_area: 2.2 * units.inch * 2.2 * units.inch;
     input exhaust_runner_volume: 50.0 * units.cc;
-    input exhaust_runner_cross_section_area: 1.75 * units.inch * 1.75 * units.inch;
+    input exhaust_runner_cross_section_area: circle_area(41 * units.mm / 2);  // by its displacement and speed
 
     input flow_attenuation: 1.0;
     input lift_scale: 1.0;
@@ -167,7 +167,7 @@ public node ls_v8 {
 
     label stroke(3.622 * units.inch)
     label bore(3.78 * units.inch)
-    label rod_length(160 * units.mm)
+    label rod_length(6.098 * units.inch)
     label rod_mass(50 * units.g)
     label compression_height(1.0 * units.inch)
     label crank_mass(60 * units.lb)
@@ -238,6 +238,7 @@ public node ls_v8 {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(60 * units.mm / 2),  // dual 2 1/2 in pipes
         outlet_flow_rate: k_carb(1000.0),
         primary_tube_length: 29.0 * units.inch,
         primary_flow_rate: k_carb(500.0),

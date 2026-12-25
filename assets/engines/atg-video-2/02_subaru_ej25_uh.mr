@@ -219,6 +219,7 @@ public node subaru_ej25 {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(50 * units.mm / 2),  // estimated: of an Impreza's stock manifold (35 mm primaries)
         outlet_flow_rate: k_carb(1000.0),
         primary_tube_length: 24.0 * units.inch,
         primary_flow_rate: k_carb(400.0),

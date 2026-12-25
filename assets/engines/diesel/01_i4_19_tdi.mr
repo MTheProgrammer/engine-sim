@@ -235,6 +235,7 @@ public node i4_19_turbo_diesel {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(50 * units.mm / 2),  // estimated: its pipe is some 2 in
         outlet_flow_rate: k_carb(700.0),
         primary_tube_length: 12.0 * units.inch,
         primary_flow_rate: k_carb(250.0),

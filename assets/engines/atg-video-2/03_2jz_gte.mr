@@ -225,6 +225,7 @@ public node t2jz_gte {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(43 * units.mm / 2),  // half of its 64 mm (outside) pipe: two systems share it
         outlet_flow_rate: k_carb(1000.0),
         primary_tube_length: 40.0 * units.inch,
         primary_flow_rate: k_carb(400.0),

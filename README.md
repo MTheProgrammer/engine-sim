@@ -14,6 +14,9 @@
 > - **Exhaust pipes**: the pressure waves in the headers, collector and tailpipe are simulated for their sound: the
 >   resonances of the pipes, the rhythm of unequal headers, the rasp and hiss under load (`pipe_volume` of `engine`,
 >   `tailpipe_length` of `exhaust_system`; I + scroll).
+>   The hiss follows from the speed of the gas and the size of the pipe (Lighthill's law of jet noise).
+> - **Engine dimensions**: compression ratios, bores and pipe sizes of the bundled engines are those published for the
+>   real ones where there are any; the scripts say which are estimates.
 > - **The overrun**: with the throttle shut an air valve holds some pressure in the manifold (`overrun_pressure` of
 >   `intake`), charges too thin to burn misfire, and their fuel crackles in hot headers (`afterburn` of
 >   `exhaust_system`; P + scroll).

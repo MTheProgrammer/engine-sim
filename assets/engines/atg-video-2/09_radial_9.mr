@@ -118,6 +118,7 @@ public node radial_9 {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(80 * units.mm / 2),  // estimated
         outlet_flow_rate: k_carb(2000.0),
         primary_tube_length: 70.0 * units.inch,
         primary_flow_rate: k_carb(1000.0),
