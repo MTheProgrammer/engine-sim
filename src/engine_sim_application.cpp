@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <vector>
 
 #if ATG_ENGINE_SIM_DISCORD_ENABLED
@@ -709,7 +710,10 @@ void EngineSimApplication::loadScript() {
     compiler.addSearchPath(m_assetPath + "/");
     namespace fs = std::filesystem;
     std::string script = m_assetPath + "/main.mr";
-    const fs::path errorLog = fs::temp_directory_path() / "engine_sim_error_log.log";
+    // Names of this process's own: two applications started together must not load each other's script.
+    static const std::string unique = std::to_string(std::random_device()());
+    const fs::path errorLog = fs::temp_directory_path() / ("engine_sim_error_log_" + unique + ".log");
+    const fs::path wrapper = fs::temp_directory_path() / ("engine_sim_main_" + unique + ".mr");
     compiler.setErrorLogPath(errorLog.string());
     if (!m_options.script.empty()) {
         // An engine script from the command line defines a main node but does not run it (assets/main.mr does that
@@ -722,7 +726,6 @@ void EngineSimApplication::loadScript() {
             if (fs::exists(bundled, ec)) engineScript = bundled;
             else std::fprintf(stderr, "engine-sim-app: no such script: %s\n", m_options.script.c_str());
         }
-        const fs::path wrapper = fs::temp_directory_path() / "engine_sim_main.mr";
         std::ofstream file(wrapper);
         file << "import \"engine_sim.mr\"\nimport \"themes/default.mr\"\nimport \""
             << engineScript.generic_string() << "\"\n\nuse_default_theme()\nmain()\n";
@@ -730,6 +733,9 @@ void EngineSimApplication::loadScript() {
     }
 
     const bool compiled = compiler.compile(script.c_str());
+    std::error_code removeError;
+    fs::remove(wrapper, removeError);
+    if (compiled) fs::remove(errorLog, removeError);
     if (!compiled) {
         // What the compiler objected to, where a person starting the application from a terminal sees it.
         std::ifstream log(errorLog);
