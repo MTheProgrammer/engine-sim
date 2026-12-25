@@ -23,7 +23,8 @@ set(ENGINE_SIM_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 get_filename_component(ENGINE_SIM_ROOT ${ENGINE_SIM_ROOT} ABSOLUTE)
 include(${ENGINE_SIM_ROOT}/cmake/Warnings.cmake)
 set(SUB ${ENGINE_SIM_ROOT}/dependencies/submodules)
-if (NOT EXISTS ${SUB}/piranha/src/compiler.cpp)
+set(PIRANHA ${ENGINE_SIM_ROOT}/dependencies/piranha)  # the script compiler: our copy, see its README
+if (NOT EXISTS ${SUB}/simple-2d-constraint-solver/include/scs.h)
     message(FATAL_ERROR "engine_render: submodules missing (git submodule update --init --recursive)")
 endif ()
 
@@ -38,9 +39,9 @@ if (NOT FLEX_INCLUDE_DIR)
 endif ()
 set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
 file(MAKE_DIRECTORY ${GEN})
-BISON_TARGET(piranha_parser ${SUB}/piranha/flex-bison/specification.y ${GEN}/parser.auto.cpp
+BISON_TARGET(piranha_parser ${PIRANHA}/flex-bison/specification.y ${GEN}/parser.auto.cpp
     DEFINES_FILE ${GEN}/parser.auto.h)
-FLEX_TARGET(piranha_scanner ${SUB}/piranha/flex-bison/scanner.l ${GEN}/scanner.auto.cpp
+FLEX_TARGET(piranha_scanner ${PIRANHA}/flex-bison/scanner.l ${GEN}/scanner.auto.cpp
     DEFINES_FILE ${GEN}/scanner.auto.h)
 ADD_FLEX_BISON_DEPENDENCY(piranha_scanner piranha_parser)
 
@@ -48,8 +49,7 @@ ADD_FLEX_BISON_DEPENDENCY(piranha_scanner piranha_parser)
 include(${ENGINE_SIM_ROOT}/cmake/Sources.cmake)
 set(CORE_SOURCES ${ENGINE_SIM_CORE_SOURCES})
 file(GLOB SCRIPTING_SOURCES ${ENGINE_SIM_ROOT}/scripting/src/*.cpp)
-file(GLOB PIRANHA_SOURCES ${SUB}/piranha/src/*.cpp)
-list(FILTER PIRANHA_SOURCES EXCLUDE REGEX "/main\\.cpp$")
+file(GLOB PIRANHA_SOURCES ${PIRANHA}/src/*.cpp)
 file(GLOB SOLVER_SOURCES ${SUB}/simple-2d-constraint-solver/src/*.cpp)
 set(CSV_SOURCES ${SUB}/csv-io/src/csv_data.cpp ${SUB}/csv-io/src/information.cpp)
 
@@ -58,14 +58,14 @@ add_library(engine_sim_headless STATIC ${CORE_SOURCES} ${SCRIPTING_SOURCES} ${PI
     ${CSV_SOURCES} ${BISON_piranha_parser_OUTPUTS} ${FLEX_piranha_scanner_OUTPUTS})
 target_compile_definitions(engine_sim_headless PUBLIC ATG_ENGINE_SIM_PIRANHA_ENABLED)
 target_include_directories(engine_sim_headless SYSTEM PUBLIC
-    ${ENGINE_SIM_ROOT}/include ${ENGINE_SIM_ROOT}/scripting/include ${SUB} ${SUB}/piranha/include ${GEN}
+    ${ENGINE_SIM_ROOT}/include ${ENGINE_SIM_ROOT}/scripting/include ${ENGINE_SIM_ROOT}/dependencies ${PIRANHA}/include ${GEN}
     ${CMAKE_CURRENT_SOURCE_DIR}/shim ${FLEX_INCLUDE_DIRS})  # FlexLexer.h (Homebrew's flex is keg-only)
 if (MSVC)
     target_compile_options(engine_sim_headless PRIVATE /w)
 else ()
     target_compile_options(engine_sim_headless PRIVATE -w)
-    # MSVC keywords in the submodules: the constraint solver's __forceinline, piranha's unsigned __int64.
-    target_compile_definitions(engine_sim_headless PUBLIC "__forceinline=inline" "__int64=long long")
+    # The constraint solver uses MSVC's keyword.
+    target_compile_definitions(engine_sim_headless PUBLIC "__forceinline=inline")
     # The constraint solver relies on MSVC leniency: memset/memcpy without <cstring>, and sparse_matrix.h's templates
     # using Matrix while it is only forward-declared. Include both up front (the submodule itself is not ours to edit).
     target_compile_options(engine_sim_headless PRIVATE
@@ -74,7 +74,6 @@ endif ()
 find_package(Threads REQUIRED)
 target_link_libraries(engine_sim_headless PUBLIC Threads::Threads)
 if (APPLE)
-    target_include_directories(engine_sim_headless SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shim/macos)  # malloc.h
     target_link_libraries(engine_sim_headless PUBLIC "-framework Accelerate")  # ConvolutionFilter's FFT path
 endif ()
 
