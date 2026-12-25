@@ -13,6 +13,7 @@
 
 #include "scs.h"
 
+#include <atomic>
 #include <vector>
 
 class PistonEngineSimulator : public Simulator {
@@ -26,7 +27,9 @@ class PistonEngineSimulator : public Simulator {
         virtual void endFrame() override;
         virtual void destroy() override;
 
-        void setFluidSimulationSteps(int steps) { m_fluidSimulationSteps = steps; }
+        // Steps of the gas flow in each step of the mechanism: most of the simulation's cost. 8 unless set; may change
+        // while it runs, from any thread, so that a host can give distant engines fewer. It holds from the next step on.
+        void setFluidSimulationSteps(int steps) { m_fluidSimulationSteps = (steps > 1) ? steps : 1; }
         int getFluidSimulationSteps() const { return m_fluidSimulationSteps; }
         int getFluidSimulationFrequency() const { return m_fluidSimulationSteps * getSimulationFrequency(); }
 
@@ -97,7 +100,7 @@ class PistonEngineSimulator : public Simulator {
 
         void addImpacts(int cylinder, EngineNoiseInput *noise);
 
-        int m_fluidSimulationSteps;
+        std::atomic<int> m_fluidSimulationSteps;
 };
 
 #endif /* ATG_ENGINE_SIM_PISTON_ENGINE_SIMULATOR_H */

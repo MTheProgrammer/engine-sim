@@ -103,6 +103,8 @@ class GasSystem {
         inline double bulkKineticEnergy() const;
         inline double c() const;
         inline double dynamicPressure(double dx, double dy) const;
+        // The same of gas that moves at v (m/s) towards what it meets.
+        inline double dynamicPressure(double v) const;
         inline double mass() const;
         inline double pressure() const;
         inline double temperature() const;
@@ -123,6 +125,14 @@ class GasSystem {
 
         double m_chokedFlowLimit = 0;
         double m_chokedFlowFactorCached = 0;
+        double m_soundEnergyFactor = 0;  // speed of sound^2 = this * kinetic energy / mass
+        double m_inverseHeatCapacityRatio = 0;
+        double m_subsonicFlowFactor = 0;
+
+        // The flow (mol/s) out of this system, which is at P_0 (with what its movement adds) into P_1, which is lower.
+        double outflowRate(double k_flow, double P_0, double P_1) const;
+        // v (m/s, not negative), or the speed of sound if that is lower.
+        double limitToSound(double v) const;
 
         double m_width = 0.0;
         double m_height = 0.0;
@@ -207,8 +217,10 @@ inline double GasSystem::dynamicPressure(double dx, double dy) const {
     if (n() == 0 || kineticEnergy() == 0) return 0;
 
     const double inverseMass = 1 / this->mass();
-    const double v = inverseMass * (dx * m_state.momentum[0] + dy * m_state.momentum[1]);
+    return dynamicPressure(inverseMass * (dx * m_state.momentum[0] + dy * m_state.momentum[1]));
+}
 
+inline double GasSystem::dynamicPressure(double v) const {
     if (v <= 0) {
         return 0;
     }

@@ -393,6 +393,21 @@ TEST(HeadlessTests, TunedPipesShapeTheTorque) {
     EXPECT_GT(std::fabs(ratio - 1), 1E-4);
 }
 
+TEST(HeadlessTests, FewerGasStepsKeepTheTorque) {
+    const auto torque = [](int steps) {
+        headless::Run r;
+        std::string error;
+        EXPECT_TRUE(r.load("engines/atg-video-2/03_2jz_gte.mr", ENGINE_SIM_ES_DIR, ENGINE_SIM_ASSETS_DIR, 1, &error))
+            << error;
+        if (r.simulator() == nullptr) return 0.0;
+        static_cast<PistonEngineSimulator *>(r.simulator())->setFluidSimulationSteps(steps);
+        return r.fullLoadTorque(4500);
+    };
+    const double full = torque(8);
+    EXPECT_GT(full, 100);
+    EXPECT_NEAR(torque(4) / full, 1.0, 0.03);
+}
+
 TEST(HeadlessTests, TunedTorqueHoldsAtFewerGasSteps) {
     // Waves that made energy would run away with longer steps.
     const auto torque = [](int steps) {

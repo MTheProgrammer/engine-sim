@@ -7,6 +7,12 @@
 #include <cmath>
 #include <cassert>
 
+namespace {
+    // Gas is nearly always clearly slower than sound, which takes neither a division nor a root to tell. The margin is
+    // for rounding: whatever is within it goes through the exact test.
+    constexpr double SoundMargin = 1 - 1E-9;
+}
+
 void GasSystem::setGeometry(double width, double height, double dx, double dy) {
     m_width = width;
     m_height = height;
@@ -24,6 +30,10 @@ void GasSystem::initialize(double P, double V, double T, const Mix &mix, int deg
 
     m_chokedFlowLimit = chokedFlowLimit(degreesOfFreedom);
     m_chokedFlowFactorCached = chokedFlowRate(degreesOfFreedom);
+    const double hcr = heatCapacityRatio();
+    m_soundEnergyFactor = hcr / (0.5 * degreesOfFreedom);
+    m_inverseHeatCapacityRatio = 1 / hcr;
+    m_subsonicFlowFactor = (2 * hcr) / (hcr - 1);
 }
 
 void GasSystem::reset(double P, double T, const Mix &mix) {
@@ -258,7 +268,36 @@ double GasSystem::gainN(double dn, double E_k_per_mol, const Mix &mix) {
     return -dn;
 }
 
+double GasSystem::outflowRate(double k_flow, double P_0, double P_1) const {
+    const double p_ratio = P_1 / P_0;
+    double flowRate = 0;
+    if (p_ratio <= m_chokedFlowLimit) {
+        flowRate = m_chokedFlowFactorCached;
+        flowRate /= std::sqrt(constants::R * temperature());
+    }
+    else {
+        const double s = std::pow(p_ratio, m_inverseHeatCapacityRatio);
+
+        flowRate = m_subsonicFlowFactor;
+        flowRate *= s * (s - p_ratio);
+        flowRate = std::sqrt(std::fmax(flowRate, 0.0) / (constants::R * temperature()));
+    }
+
+    flowRate *= P_0;
+
+    return flowRate * k_flow;
+}
+
+double GasSystem::limitToSound(double v) const {
+    if (v * v * mass() < SoundMargin * m_soundEnergyFactor * m_state.E_k) return v;
+    return clamp(v, 0.0, c());
+}
+
 void GasSystem::dissipateExcessVelocity() {
+    const double momentum_squared =
+        m_state.momentum[0] * m_state.momentum[0] + m_state.momentum[1] * m_state.momentum[1];
+    if (momentum_squared < SoundMargin * m_soundEnergyFactor * m_state.E_k * mass()) return;
+
     const double v_x = velocity_x();
     const double v_y = velocity_y();
     const double v_squared = v_x * v_x + v_y * v_y;
@@ -288,10 +327,14 @@ void GasSystem::updateVelocity(double dt, double beta) {
     double d_momentum_x = 0;
     double d_momentum_y = 0;
 
-    const double p0 = dynamicPressure(m_dx, m_dy);
-    const double p1 = dynamicPressure(-m_dx, -m_dy);
-    const double p2 = dynamicPressure(m_dy, m_dx);
-    const double p3 = dynamicPressure(-m_dy, -m_dx);
+    double p0 = 0, p1 = 0, p2 = 0, p3 = 0;
+    if (kineticEnergy() != 0) {
+        const double inverseMass = 1 / mass();
+        const double v_0 = inverseMass * (m_dx * m_state.momentum[0] + m_dy * m_state.momentum[1]);
+        const double v_2 = inverseMass * (m_dy * m_state.momentum[0] + m_dx * m_state.momentum[1]);
+        (v_0 > 0 ? p0 : p1) = dynamicPressure(std::abs(v_0));
+        (v_2 > 0 ? p2 : p3) = dynamicPressure(std::abs(v_2));
+    }
 
     const double p_sa_0 = p0 * (m_height * depth);
     const double p_sa_1 = p1 * (m_height * depth);
@@ -350,6 +393,13 @@ void GasSystem::dissipateVelocity(double dt, double timeConstant) {
 }
 
 double GasSystem::flow(const FlowParameters &params) {
+    if (params.k_flow == 0) {
+        // Shut (a valve, most of the time): nothing moves.
+        params.system_0->m_state.E_k = std::fmax(params.system_0->m_state.E_k, 0.0);
+        params.system_1->m_state.E_k = std::fmax(params.system_1->m_state.E_k, 0.0);
+        return 0;
+    }
+
     GasSystem *source = nullptr, *sink = nullptr;
     double sourcePressure = 0, sinkPressure = 0;
     double dx, dy;
@@ -386,15 +436,9 @@ double GasSystem::flow(const FlowParameters &params) {
         direction = -1.0;
     }
 
-    double flow = params.dt * flowRate(
-        params.k_flow,
-        sourcePressure,
-        sinkPressure,
-        source->temperature(),
-        sink->temperature(),
-        source->heatCapacityRatio(),
-        source->m_chokedFlowLimit,
-        source->m_chokedFlowFactorCached);
+    double flow = (sourcePressure > sinkPressure)
+        ? params.dt * source->outflowRate(params.k_flow, sourcePressure, sinkPressure)
+        : 0.0;
 
     flow = clamp(flow, 0.0, 0.9 * source->n());
 
@@ -432,9 +476,6 @@ double GasSystem::flow(const FlowParameters &params) {
     const double sinkMass = sink->mass();
     const double invSinkMass = 1 / sinkMass;
 
-    const double c_source = source->c();
-    const double c_sink = sink->c();
-
     const double sourceInitialMomentum_x = source->m_state.momentum[0];
     const double sourceInitialMomentum_y = source->m_state.momentum[1];
 
@@ -445,7 +486,7 @@ double GasSystem::flow(const FlowParameters &params) {
 
     if (sinkCrossSection != 0) {
         const double sinkFractionVelocity =
-            clamp((fractionVolume / sinkCrossSection) / params.dt, 0.0, c_sink);
+            sink->limitToSound((fractionVolume / sinkCrossSection) / params.dt);
         const double sinkFractionVelocity_x = sinkFractionVelocity * dx;
         const double sinkFractionVelocity_y = sinkFractionVelocity * dy;
         const double sinkFractionMomentum_x = sinkFractionVelocity_x * fractionMass;
@@ -457,7 +498,7 @@ double GasSystem::flow(const FlowParameters &params) {
 
     if (sourceCrossSection != 0 && sourceMass != 0) {
         const double sourceFractionVelocity =
-            clamp((fractionVolume / sourceCrossSection) / params.dt, 0.0, c_source);
+            source->limitToSound((fractionVolume / sourceCrossSection) / params.dt);
         const double sourceFractionVelocity_x = sourceFractionVelocity * dx;
         const double sourceFractionVelocity_y = sourceFractionVelocity * dy;
         const double sourceFractionMomentum_x = sourceFractionVelocity_x * fractionMass;
