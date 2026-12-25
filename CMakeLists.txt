@@ -38,6 +38,7 @@ enable_testing()
 add_subdirectory(tools/engine_render)
 
 if (ENGINE_SIM_GUI)
+    find_package(SDL2 REQUIRED)  # here too: its targets (SDL2main, below) are seen only in the folder that finds them
     add_subdirectory(dependencies/delta-studio)
 
     set(ENGINE_SIM_APP_NAMES
