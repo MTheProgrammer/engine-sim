@@ -9,7 +9,7 @@ set(ENGINE_SIM_CORE_NAMES
     cylinder_head delay_filter derivative_filter direct_throttle_linkage dynamometer engine engine_noise exhaust_pipes exhaust_system
     feedback_comb_filter filter fuel function gas_system gaussian_filter governor ignition_module
     impulse_response injection_pump intake jitter_filter leveling_filter low_pass_filter part piston
-    piston_engine_simulator simulator standard_valvetrain starter_motor synthesizer throttle transmission
+    piston_engine_simulator simulator sparse_sle_solver standard_valvetrain starter_motor synthesizer throttle transmission
     turbo_sound turbocharger utilities valvetrain vehicle vehicle_drag_constraint vtec_valvetrain)
 
 set(ENGINE_SIM_CORE_HEADER_NAMES
@@ -18,7 +18,7 @@ set(ENGINE_SIM_CORE_HEADER_NAMES
     cylinder_head delay_filter derivative_filter direct_throttle_linkage dynamometer engine engine_noise exhaust_pipes exhaust_system
     feedback_comb_filter filter fuel function gas_system gaussian_filter governor ignition_module
     impulse_response injection_pump intake jitter_filter leveling_filter low_pass_filter part piston
-    piston_engine_simulator preemphasis_filter random ring_buffer scs simulator standard_valvetrain
+    piston_engine_simulator preemphasis_filter random ring_buffer scs simulator sparse_sle_solver standard_valvetrain
     starter_motor synthesizer throttle transmission turbo_sound turbocharger units utilities valvetrain
     vehicle vehicle_drag_constraint vtec_valvetrain)
 

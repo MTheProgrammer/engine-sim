@@ -1,5 +1,7 @@
 #include "../include/simulator.h"
 
+#include "../include/sparse_sle_solver.h"
+
 Simulator::Simulator() {
     m_engine = nullptr;
     m_vehicle = nullptr;
@@ -27,7 +29,7 @@ void Simulator::initialize(const Parameters &params) {
     if (params.systemType == SystemType::NsvOptimized) {
         atg_scs::OptimizedNsvRigidBodySystem *system =
             new atg_scs::OptimizedNsvRigidBodySystem;
-        m_sleSolver = std::make_unique<atg_scs::GaussSeidelSleSolver>();
+        m_sleSolver = std::make_unique<SparseSleSolver>();
         system->initialize(m_sleSolver.get());
         m_system = system;
     }
