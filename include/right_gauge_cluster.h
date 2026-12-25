@@ -11,6 +11,7 @@
 #include "throttle_display.h"
 #include "afr_cluster.h"
 #include "fuel_cluster.h"
+#include "turbo_cluster.h"
 
 class RightGaugeCluster : public UiElement {
     public:
@@ -58,6 +59,7 @@ class RightGaugeCluster : public UiElement {
         ThrottleDisplay *m_throttleDisplay;
         AfrCluster *m_afrCluster;
         FiringOrderDisplay *m_combusionChamberStatus;
+        TurboCluster *m_turboCluster;
         std::string m_speedUnits;
         std::string m_pressureUnits;
         bool m_isAbsolute;

@@ -26,6 +26,7 @@ RightGaugeCluster::RightGaugeCluster() {
     m_combusionChamberStatus = nullptr;
     m_throttleDisplay = nullptr;
     m_fuelCluster = nullptr;
+    m_turboCluster = nullptr;
     m_isAbsolute = false;
 }
 
@@ -45,6 +46,7 @@ void RightGaugeCluster::initialize(EngineSimApplication *app) {
     m_throttleDisplay = addElement<ThrottleDisplay>();
     m_afrCluster = addElement<AfrCluster>();
     m_fuelCluster = addElement<FuelCluster>();
+    m_turboCluster = addElement<TurboCluster>();
 
     m_speedUnits = app->getAppSettings()->speedUnits;
     m_pressureUnits = app->getAppSettings()->pressureUnits;
@@ -270,7 +272,11 @@ void RightGaugeCluster::renderTachSpeedCluster(const Bounds &bounds) {
         : (float)units::convert(std::abs(getSpeed()), units::km / units::hour);
 
 
-    m_combusionChamberStatus->m_bounds = right;
+    // With a turbocharger the lamps give up the lower half of their column to its gauges.
+    const bool turbo = m_engine != nullptr && m_engine->getTurbochargerCount() > 0;
+    m_combusionChamberStatus->m_bounds = turbo ? right.verticalSplit(0.5f, 1.0f) : right;
+    m_turboCluster->setVisible(turbo);
+    if (turbo) m_turboCluster->m_bounds = right.verticalSplit(0.0f, 0.5f);
 }
 
 void RightGaugeCluster::renderFuelAirCluster(const Bounds &bounds) {
@@ -383,6 +389,9 @@ void RightGaugeCluster::setUnits() {
     m_speedometer->m_unit = (m_speedUnits == "mph")
         ? "mph"
         : "kph";
+
+    m_turboCluster->setEngine(
+        m_engine, m_boostUnits == "kPa" || m_boostUnits == "bar" || m_boostUnits == "mbar");
 
     const double maxBoost = getMaxBoost();
     if (maxBoost > 0.0) {
