@@ -1,5 +1,6 @@
 #include "../include/engine_sim_application.h"
 
+#include "../include/piston_engine_simulator.h"
 #include "../include/piston_object.h"
 #include "../include/connecting_rod_object.h"
 #include "../include/constants.h"
@@ -543,14 +544,22 @@ void EngineSimApplication::loadEngine(
     m_vehicle = vehicle;
     m_transmission = transmission;
 
-    m_simulator = engine->createSimulator(vehicle, transmission);
-
     if (engine == nullptr || vehicle == nullptr || transmission == nullptr) {
+        // The script gave no engine (it did not compile, say): a simulator with nothing loaded, so that the
+        // window stays up and the script can be corrected and loaded again with Enter.
+        PistonEngineSimulator *empty = new PistonEngineSimulator;
+        Simulator::Parameters simulatorParams;
+        simulatorParams.systemType = Simulator::SystemType::NsvOptimized;
+        empty->initialize(simulatorParams);
+        m_simulator = empty;
+
         m_iceEngine = nullptr;
         m_viewParameters.Layer1 = 0;
 
         return;
     }
+
+    m_simulator = engine->createSimulator(vehicle, transmission);
 
     createObjects(engine);
 
@@ -706,7 +715,13 @@ void EngineSimApplication::loadScript() {
         // An engine script from the command line defines a main node but does not run it (assets/main.mr does that
         // for the engine it imports): a main script is written that imports it, as engine_render does.
         std::error_code ec;
-        const fs::path engineScript = fs::absolute(m_options.script, ec);
+        fs::path engineScript = fs::absolute(m_options.script, ec);
+        if (!fs::exists(engineScript, ec)) {
+            // Not found from the current folder: the engines that come with the application are under assets.
+            const fs::path bundled = fs::path(m_assetPath) / m_options.script;
+            if (fs::exists(bundled, ec)) engineScript = bundled;
+            else std::fprintf(stderr, "engine-sim-app: no such script: %s\n", m_options.script.c_str());
+        }
         const fs::path wrapper = fs::temp_directory_path() / "engine_sim_main.mr";
         std::ofstream file(wrapper);
         file << "import \"engine_sim.mr\"\nimport \"themes/default.mr\"\nimport \""
