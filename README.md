@@ -12,6 +12,8 @@
 >   quieter than full load. Each has a setting in the engine scripts (`block_volume`, `mechanical_volume`,
 >   `intake_volume` and `leveling` of `engine`, `exhaust_muffling` of `turbocharger`) and a key in the application
 >   (J, 6, K, L, O + scroll).
+>   The timing drive has a level and a pitch of its own: `timing_volume` (8 + scroll) and `timing_teeth`, the teeth on
+>   the crankshaft. A chain is faint (the default), a belt almost silent, gears whine.
 > - **Separate sources**: a host can take the exhaust, the intake and the engine as three streams of the same moment
 >   and place each where it is on the car (`readAudioOutput` with `Synthesizer::AudioSources`; `engine_render
 >   --sources PREFIX`), or their mix as before.
@@ -105,6 +107,7 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | O + Scroll | Turbo muffling of the exhaust |
 | 6 + Scroll | Mechanical noise: valves, pistons, timing drive |
 | 7 + Scroll | Pressure waves in the exhaust pipes |
+| 8 + Scroll | Timing drive alone (1: a chain; up to 20, for gears) |
 | P + Scroll | Crackle on the overrun |
 | N + Scroll | Simulation frequency |
 | M | Increase view layer |

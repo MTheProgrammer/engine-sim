@@ -454,6 +454,68 @@ TEST(SynthesizerTests, MechanicalNoiseFollowsItsImpacts) {
     EXPECT_EQ(level(0, 0, -50), level(0, 0, 50));  // whichever way the crank turns
 }
 
+namespace {
+
+// One second of an engine's mechanical noise at 100 revolutions per second, with or without impacts.
+std::vector<double> mechanicalNoise(int timingTeeth, float timingVolume, bool impacts, float speed = 100.0f) {
+    EngineNoise::Parameters params;
+    params.timingTeeth = timingTeeth;
+    EngineNoise noise;
+    noise.initialize(params, 44100.0, 1);
+    std::vector<double> x;
+    for (int i = 0; i < 44100; ++i) {
+        EngineNoiseInput input;
+        if (impacts && i % 2205 < 4) {
+            input.valves[(i / 2205) % EngineNoiseInput::Places] = 1.0f;
+            input.pistons[(i / 2205) % EngineNoiseInput::Places] = 1.0f;
+        }
+        input.speed = speed;
+        x.push_back(noise.render(input, timingVolume).mechanical);
+    }
+    return x;
+}
+
+// The amplitude of x at `frequency` (Hz).
+double toneAt(const std::vector<double> &x, double frequency) {
+    double re = 0, im = 0;
+    for (size_t i = 0; i < x.size(); ++i) {
+        const double phase = 2 * 3.14159265358979 * frequency * static_cast<double>(i) / 44100.0;
+        re += x[i] * std::cos(phase);
+        im += x[i] * std::sin(phase);
+    }
+    return 2 * std::hypot(re, im) / static_cast<double>(x.size());
+}
+
+}  // namespace
+
+TEST(SynthesizerTests, TimingVolumeScalesTheTimingDriveAlone) {
+    // Without it: the valves and pistons to the last bit, as in an engine whose crankshaft doesn't turn the drive.
+    const std::vector<double> without = mechanicalNoise(21, 0.0f, true);
+    EXPECT_EQ(without, mechanicalNoise(21, 1.0f, true, 0.0f));
+    EXPECT_GT(pipeRms(without, 0, without.size()), 0.0);
+
+    const std::vector<double> silent = mechanicalNoise(21, 0.0f, false);
+    EXPECT_EQ(pipeRms(silent, 0, silent.size()), 0.0);
+    const double one = toneAt(mechanicalNoise(21, 1.0f, false), 2100.0);
+    EXPECT_GT(one, 0.0);
+    EXPECT_NEAR(toneAt(mechanicalNoise(21, 10.0f, false), 2100.0) / one, 10.0, 0.01);
+}
+
+TEST(SynthesizerTests, TimingTeethMoveItsToneAndNothingElse) {
+    const std::vector<double> sprocket = mechanicalNoise(21, 1.0f, false), gear = mechanicalNoise(34, 1.0f, false);
+    EXPECT_GT(toneAt(sprocket, 2100.0), 10 * toneAt(sprocket, 3400.0));
+    EXPECT_GT(toneAt(gear, 3400.0), 10 * toneAt(gear, 2100.0));
+
+    EXPECT_EQ(mechanicalNoise(21, 0.0f, true), mechanicalNoise(34, 0.0f, true));  // the valves and pistons
+    EXPECT_EQ(gear, mechanicalNoise(34, 1.0f, false));                            // the same seed, the same sound
+}
+
+TEST(SynthesizerTests, ImpossibleTimingTeethAreClamped) {
+    EXPECT_EQ(mechanicalNoise(0, 1.0f, false), mechanicalNoise(1, 1.0f, false));
+    EXPECT_EQ(mechanicalNoise(-7, 1.0f, false), mechanicalNoise(1, 1.0f, false));
+    EXPECT_EQ(mechanicalNoise(1000000, 1.0f, false), mechanicalNoise(EngineNoise::MostTimingTeeth, 1.0f, false));
+}
+
 TEST(SynthesizerTests, EngineNoiseHasItsOwnVolumes) {
     // With a silent exhaust, the engine is heard by its noise, and not at all with its volumes at zero.
     for (const float volume : { 0.0f, 1.0f }) {

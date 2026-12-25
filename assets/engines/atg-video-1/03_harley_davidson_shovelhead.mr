@@ -24,6 +24,10 @@ public node harley_davidson_shovelhead {
 
     engine engine(
         name: "Harley Davidson Shovelhead",
+        // Timing drive: gears; 21 teeth on the pinion of a Big Twin to early 1977
+        // (ozbike.com.au, "Harley pinion gear replacements"). The level is an estimate.
+        timing_volume: 1.5,
+        timing_teeth: 21,
         starter_torque: 70 * units.lb_ft,
         starter_speed: 500 * units.rpm,
         redline: 5000 * units.rpm,

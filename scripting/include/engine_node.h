@@ -190,6 +190,8 @@ namespace es_script {
             addInput("leveling", &m_parameters.initialLeveling);
             addInput("block_volume", &m_parameters.initialBlockVolume);
             addInput("mechanical_volume", &m_parameters.initialMechanicalVolume);
+            addInput("timing_volume", &m_parameters.initialTimingVolume);
+            addInput("timing_teeth", &m_parameters.timingTeeth);
             addInput("intake_volume", &m_parameters.initialIntakeVolume);
             addInput("pipe_volume", &m_parameters.initialPipeVolume);
 

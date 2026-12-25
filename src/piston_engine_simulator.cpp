@@ -197,6 +197,7 @@ void PistonEngineSimulator::initializeSound() {
     noise.cylinderVolume = m_engine->getDisplacement() / cylinderCount;
     noise.displacement = m_engine->getDisplacement();
     noise.intakeLength = intakeLength;
+    noise.timingTeeth = m_engine->getTimingTeeth();
     synthesizer().initializeEngineNoise(noise);
 
     for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
@@ -225,6 +226,7 @@ void PistonEngineSimulator::initializeSound() {
     audio.intakeVolume = static_cast<float>(m_engine->getInitialIntakeVolume());
     audio.pipeVolume = static_cast<float>(m_engine->getInitialPipeVolume());
     audio.mechanicalVolume = static_cast<float>(m_engine->getInitialMechanicalVolume());
+    audio.timingVolume = static_cast<float>(m_engine->getInitialTimingVolume());
     synthesizer().setAudioParameters(audio);
 }
 

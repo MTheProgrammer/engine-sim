@@ -434,6 +434,73 @@ TEST(HeadlessTests, AScriptSetsTheMechanicalVolume) {
     EXPECT_FLOAT_EQ(r.simulator()->synthesizer().getAudioParameters().mechanicalVolume, 0.25f);
 }
 
+TEST(HeadlessTests, AScriptSetsTheTimingDrive) {
+    headless::Run r;
+    load(&r, GmLs);  // sets neither
+    ASSERT_NE(r.simulator(), nullptr);
+    EXPECT_FLOAT_EQ(r.simulator()->synthesizer().getAudioParameters().timingVolume, 1.0f);
+    EXPECT_EQ(r.engine()->getTimingTeeth(), 21);
+
+    loadChanged(&r, "name: \"GM LS\",", " timing_volume: 6.5, timing_teeth: 34,");
+    ASSERT_NE(r.simulator(), nullptr);
+    EXPECT_FLOAT_EQ(r.simulator()->synthesizer().getAudioParameters().timingVolume, 6.5f);
+    EXPECT_FLOAT_EQ(r.simulator()->synthesizer().getAudioParameters().mechanicalVolume, 1.0f);
+    EXPECT_EQ(r.engine()->getTimingTeeth(), 34);
+}
+
+TEST(HeadlessTests, TheTimingDriveDoesNotWhistle) {
+    // How far the drive's tone, at 21 x crank speed, is above the sound around it (dB) as the EJ25 pulls from 5600 to
+    // 6500 rpm. At ten times the volume, as it once was, it passed for a turbocharger.
+    const auto tone = [](float timingVolume) {  // negative: the script's
+        headless::Run r;
+        load(&r, "engines/atg-video-2/01_subaru_ej25_eh.mr");
+        if (r.simulator() == nullptr) return 0.0;
+        Synthesizer::AudioParameters audio = r.simulator()->synthesizer().getAudioParameters();
+        if (timingVolume >= 0) audio.timingVolume = timingVolume;
+        r.simulator()->synthesizer().setAudioParameters(audio);
+        std::vector<headless::Key> keys;
+        for (const headless::Key &key : headless::scenario("pull")) {
+            if (key.time <= 8.0) keys.push_back(key);
+        }
+        r.play(keys);
+
+        // The spectrum over the crankshaft's angle, where the tone stands still: orders 18 to 24, in short windows.
+        constexpr double Pi = 3.14159265358979, Rate = headless::AudioSampleRate, Step = 0.05;
+        constexpr int Orders = 121, Middle = 60, Window = 4410;
+        const std::vector<int16_t> &x = r.audio();
+        std::vector<double> power(Orders, 0.0);
+        const size_t end = std::min(x.size(), static_cast<size_t>(8.0 * Rate));
+        for (size_t start = static_cast<size_t>(7.0 * Rate); start + Window <= end; start += Window / 2) {
+            for (int i = 0; i < Orders; ++i) {
+                double re = 0, im = 0;
+                for (int j = 0; j < Window; ++j) {
+                    const double t = static_cast<double>(start + j) / Rate - 3.0;  // the pull is from 3 s to 8 s
+                    const double revolutions = (2000 * t + 450 * t * t) / 60;
+                    const double phase = 2 * Pi * (21 + (i - Middle) * Step) * revolutions;
+                    const double v = x[start + j] * (0.5 - 0.5 * std::cos(2 * Pi * j / Window));
+                    re += v * std::cos(phase);
+                    im += v * std::sin(phase);
+                }
+                power[i] += re * re + im * im;
+            }
+        }
+        double at = 0, around = 0;
+        int count = 0;
+        for (int i = 0; i < Orders; ++i) {
+            const int off = std::abs(i - Middle);
+            if (off <= 4) at = std::max(at, power[i]);
+            if (off >= 12) {
+                around += power[i];
+                ++count;
+            }
+        }
+        return 10 * std::log10(at / (around / count));
+    };
+    EXPECT_LT(tone(-1), 6.0);
+    EXPECT_LT(tone(1), 6.0);
+    EXPECT_GT(tone(10), 15.0);  // and this would hear it
+}
+
 TEST(HeadlessTests, AScriptTunesThePipes) {
     headless::Run r;
     loadChanged(&r, "exhaust_system_parameters es_params(", " pipe_tuning: 1.0,");

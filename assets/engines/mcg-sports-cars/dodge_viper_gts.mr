@@ -193,6 +193,7 @@ public node viper_sr2_v10 {
 
     engine engine(
         name: "Viper SR II 8.0 V10",
+        // Timing drive: a chain, faint: the default timing_volume and timing_teeth (estimates).
         starter_torque: 250 * units.lb_ft,
         starter_speed: 200 * units.rpm,
         redline: 6000 * units.rpm,

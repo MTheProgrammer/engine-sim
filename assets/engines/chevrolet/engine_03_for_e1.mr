@@ -22,6 +22,7 @@ public node engine_03_for_e1 {
 
     engine engine(
         name: "Chev. 454 V8",
+        // Timing drive: a chain, faint: the default timing_volume and timing_teeth (estimates).
         starter_torque: 200 * units.lb_ft,
         redline: 5500 * units.rpm,
         fuel: fuel(

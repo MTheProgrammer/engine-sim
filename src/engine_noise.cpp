@@ -38,7 +38,7 @@ namespace {
     // speed (revolutions per second), by this power.
     constexpr float kValveGain = 2.5f;
     constexpr float kPistonGain = 2.5f;
-    constexpr float kTimingGain = 0.2f;
+    constexpr float kTimingGain = 0.02f;  // a chain's: barely heard. Louder, its clean tone passes for a turbocharger
     constexpr float kTimingReference = 50.0f;
     constexpr float kTimingPower = 1.5f;
     constexpr float kTimingRoughness = 0.6f;  // the share of noise in the meshing of a tooth
@@ -111,8 +111,14 @@ void EngineNoise::initialize(const Parameters &params, double sampleRate, uint32
 
     m_sampleRate = sampleRate;
     m_revolution = 0;
+
+    // The teeth have a generator of their own: their number doesn't change the metal. (The metal's skips the draws
+    // that were once the teeth's, which keeps the engines' sound as it was.)
+    m_timingTeeth = std::clamp(params.timingTeeth, 1, MostTimingTeeth);
+    Random teeth(seed + 1000);
+    for (int i = 0; i < m_timingTeeth; ++i) m_toothStrength[i] = static_cast<float>(1.0 + 0.5 * teeth.bipolar());
     m_mechanicalNoise.setSeed(seed + 1000);
-    for (float &strength : m_toothStrength) strength = static_cast<float>(1.0 + 0.5 * m_mechanicalNoise.bipolar());
+    for (int i = 0; i < DefaultTimingTeeth; ++i) m_mechanicalNoise.next();
     for (int i = 0; i < MechanicalModes; ++i) {
         const double place = (i + 0.5 + 0.45 * m_mechanicalNoise.bipolar()) / MechanicalModes;
         const double mode = kLowestMechanicalMode * std::pow(kHighestMechanicalMode / kLowestMechanicalMode, place);
@@ -157,7 +163,7 @@ float EngineNoise::noise() {
     return static_cast<float>(m_noiseState) * (2.0f / 4294967295.0f) - 1.0f;
 }
 
-EngineNoise::Output EngineNoise::render(const EngineNoiseInput &input) {
+EngineNoise::Output EngineNoise::render(const EngineNoiseInput &input, float timingVolume) {
     Output output;
 
     float strikes[EngineNoiseInput::Places];
@@ -182,22 +188,22 @@ EngineNoise::Output EngineNoise::render(const EngineNoiseInput &input) {
     }
 
     output.block = kBlockGain * m_blockBay.f(output.block);
-    output.mechanical = renderMechanical(input);
+    output.mechanical = renderMechanical(input, timingVolume);
 
     output.intake = kIntakeGain * pipe + kRushGain * std::fabs(input.airFlow) * m_flowScale * m_rush.f(noise());
     return output;
 }
 
-float EngineNoise::renderMechanical(const EngineNoiseInput &input) {
+float EngineNoise::renderMechanical(const EngineNoiseInput &input, float timingVolume) {
     // The timing drive: a push from each tooth as it meshes.
     const float speed = std::fabs(input.speed);
     m_revolution += speed / m_sampleRate;
     m_revolution -= std::floor(m_revolution);
-    const double teeth = m_revolution * TimingTeeth;
-    const int tooth = std::min(static_cast<int>(teeth), TimingTeeth - 1);
+    const double teeth = m_revolution * m_timingTeeth;
+    const int tooth = std::min(static_cast<int>(teeth), m_timingTeeth - 1);
     const float push = std::sin(static_cast<float>(constants::pi * (teeth - tooth)));
     const float rough = 1 + kTimingRoughness * static_cast<float>(m_mechanicalNoise.bipolar());
-    const float timing = kTimingGain * std::pow(speed / kTimingReference, kTimingPower)
+    const float timing = timingVolume * kTimingGain * std::pow(speed / kTimingReference, kTimingPower)
         * m_toothStrength[tooth] * rough * push * push * push;
 
     float sum = 0;

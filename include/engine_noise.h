@@ -42,8 +42,8 @@ struct EngineNoiseInput {
 //   - induction: the pulses of air drawn at the mouth of the intake, through the resonances of its pipe, and the
 //     rush of the air. A mouth radiates in proportion to the change of its flow.
 //   - mechanical noise: valves meeting their seats, pistons slapping as the gas pushes them to the cylinder's other
-//     side, and the timing drive, whose every tooth meshes a little differently. All ring the same metal, the light
-//     valves its higher modes.
+//     side, and the timing drive, whose every tooth meshes a little differently: a tone at its teeth times the
+//     crankshaft's speed. All ring the same metal, the light valves its higher modes.
 // None is levelled: their loudness is the simulation's. About -1..1 at full load. No allocation in render(); deterministic
 // for a given seed.
 class EngineNoise {
@@ -51,12 +51,13 @@ class EngineNoise {
         static constexpr int BlockModes = 28;
         static constexpr int BayReflections = 4;
         static constexpr int MechanicalModes = 16;
-        static constexpr int TimingTeeth = 21;  // of the crankshaft's sprocket
+        static constexpr int DefaultTimingTeeth = 21, MostTimingTeeth = 200;
 
         struct Parameters {
             double cylinderVolume = 0.5E-3;  // m^3, displaced by one cylinder: larger blocks ring lower
             double displacement = 2.0E-3;    // m^3, of the engine: what its air flow is measured against
             double intakeLength = 0.4;       // m, from the valves to the mouth
+            int timingTeeth = DefaultTimingTeeth;  // of the crankshaft's sprocket or gear; clamped to 1..MostTimingTeeth
         };
 
         struct Output {
@@ -69,7 +70,8 @@ class EngineNoise {
         EngineNoise();
 
         void initialize(const Parameters &params, double sampleRate, uint32_t seed);
-        Output render(const EngineNoiseInput &input);
+        // timingVolume: of the timing drive alone, within the mechanical noise.
+        Output render(const EngineNoiseInput &input, float timingVolume = 1.0f);
 
     protected:
         float noise();
@@ -97,14 +99,15 @@ class EngineNoise {
         };
         Bay m_blockBay, m_mechanicalBay;
 
-        float renderMechanical(const EngineNoiseInput &input);
+        float renderMechanical(const EngineNoiseInput &input, float timingVolume);
 
         Random m_mechanicalNoise;  // its own: the other sounds don't change with it
         TurboSound::Biquad m_mechanical[MechanicalModes];
         float m_valveWeights[MechanicalModes][EngineNoiseInput::Places];
         float m_pistonWeights[MechanicalModes][EngineNoiseInput::Places];
         float m_timingWeights[MechanicalModes];
-        float m_toothStrength[TimingTeeth];
+        int m_timingTeeth = DefaultTimingTeeth;
+        float m_toothStrength[MostTimingTeeth];
         double m_revolution = 0;  // of the crankshaft, 0..1
         double m_sampleRate = 44100;
 

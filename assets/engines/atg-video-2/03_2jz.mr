@@ -138,6 +138,8 @@ public node t2jz {
 
     engine engine(
         name: "2JZ [I6]",
+        // Timing drive: a toothed belt, almost silent (the level is an estimate).
+        timing_volume: 0.1,
         starter_torque: 200 * units.lb_ft,
         redline: 6000 * units.rpm,
         fuel: fuel(

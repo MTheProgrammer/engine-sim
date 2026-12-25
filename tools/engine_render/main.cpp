@@ -1,12 +1,12 @@
 // Headless renderer: an engine script through the simulator and synthesizer, to a WAV file.
 //
 //   engine_render <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]
-//                 [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--intake V] [--pipe V]
-//                 [--sources PREFIX] [--gas-steps N]
+//                 [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--timing V] [--intake V]
+//                 [--pipe V] [--sources PREFIX] [--gas-steps N]
 //
 // --sources also writes PREFIX_exhaust.wav, PREFIX_intake.wav and PREFIX_engine.wav (Synthesizer::AudioSources).
 // --gas-steps sets the steps of the gas flow in each simulation step (8 by default; fewer cost less).
-// The second line's options override the script's sound settings (Synthesizer::AudioParameters).
+// The options from --volume to --pipe override the script's sound settings (Synthesizer::AudioParameters).
 //
 // <engine.mr> is a script with a `main` node (set_engine / set_vehicle / set_transmission), as a path relative to
 // assets/ or absolute. The dynamometer holds the crank at each moment's rpm (hold mode) while the throttle follows the
@@ -32,8 +32,8 @@
 
 int main(int argc, char **argv) {
     const char *usage = "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]\n"
-        "    [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--intake V] [--pipe V]\n"
-        "    [--sources PREFIX] [--gas-steps N]\n";
+        "    [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--timing V] [--intake V]\n"
+        "    [--pipe V] [--sources PREFIX] [--gas-steps N]\n";
     if (argc < 3) {
         std::fprintf(stderr, usage, argv[0]);
         return 2;
@@ -46,8 +46,8 @@ int main(int argc, char **argv) {
     using Audio = Synthesizer::AudioParameters;
     const struct { const char *name; float Audio::*parameter; } audioOptions[] = {
         {"--volume", &Audio::volume}, {"--leveling", &Audio::leveling}, {"--muffling", &Audio::turboMuffling},
-        {"--block", &Audio::blockVolume}, {"--mechanical", &Audio::mechanicalVolume}, {"--intake", &Audio::intakeVolume},
-        {"--pipe", &Audio::pipeVolume},
+        {"--block", &Audio::blockVolume}, {"--mechanical", &Audio::mechanicalVolume},
+        {"--timing", &Audio::timingVolume}, {"--intake", &Audio::intakeVolume}, {"--pipe", &Audio::pipeVolume},
     };
     std::vector<std::pair<float Audio::*, float>> overrides;
     for (int i = 3; i + 1 < argc; i += 2) {
