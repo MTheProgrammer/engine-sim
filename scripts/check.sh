@@ -3,8 +3,11 @@
 # run and the licence check among them), and the simulator's and the standalone tests under AddressSanitizer and
 # UndefinedBehaviorSanitizer. The parts run at the same time; what fails is printed, whole logs are in build/check/.
 # Exit 0 when all pass. (CI also builds with g++ and MSVC, which this does not.)
+# It checks the repository it is run in, which need not be the one it is in: a copy can check any branch.
+# The application's test opens a hidden window: on Linux without a display (SSH, a container), run
+#   xvfb-run -a -s "-screen 0 1920x1080x24" scripts/check.sh
 set -u
-cd "$(dirname "$0")/.."
+cd "$(git rev-parse --show-toplevel)" || exit 1
 LOGS=$PWD/build/check
 mkdir -p "$LOGS"
 CORES=$(getconf _NPROCESSORS_ONLN)
@@ -23,11 +26,11 @@ part() {
     local name=$1 folder=$2 preset=$3 jobs=$4 log=$LOGS/$1.log
     shift 4
     if (cd "$folder" && cmake --preset "$preset" "$@" && cmake --build --preset "$preset" -j "$jobs" \
-            && ctest --preset "$preset" -j "$jobs") > "$log" 2>&1; then
+            && ctest --preset "$preset" --no-tests=error -j "$jobs") > "$log" 2>&1; then
         echo "pass  $name: $(grep 'tests passed' "$log")"
     else
         echo "FAIL  $name (build/check/$name.log)"
-        grep -E "error:|Error|FAILED|Failure|\*\*\*|runtime error|Sanitizer" "$log" | head -20
+        grep -E "error:|Error|No tests were found|FAILED|Failure|\*\*\*|runtime error|Sanitizer" "$log" | head -20
         return 1
     fi
 }
