@@ -342,3 +342,34 @@ public node M52B28 {
             rev_limit: 8000 * units.rpm
         ))
 }
+
+// A 328i (E36) with its five-speed manual (estimated).
+private node bmw_vehicle {
+    alias output __out:
+        vehicle(
+            mass: 1395 * units.kg,
+            drag_coefficient: 0.31,
+            cross_sectional_area: (67 * units.inch) * (54 * units.inch),
+            diff_ratio: 2.93,
+            tire_radius: 12.3 * units.inch,
+            rolling_resistance: 200 * units.N
+        );
+}
+
+private node bmw_transmission {
+    alias output __out:
+        transmission(
+            max_clutch_torque: 300 * units.lb_ft
+        )
+        .add_gear(4.20)
+        .add_gear(2.49)
+        .add_gear(1.66)
+        .add_gear(1.24)
+        .add_gear(1.00);
+}
+
+public node main {
+    set_engine(M52B28())
+    set_vehicle(bmw_vehicle())
+    set_transmission(bmw_transmission())
+}

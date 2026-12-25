@@ -226,3 +226,32 @@ public node chev_truck_454 {
         )
     )
 }
+
+// A pickup with a three-speed automatic's ratios (estimated).
+private node truck_vehicle {
+    alias output __out:
+        vehicle(
+            mass: 5000 * units.lb,
+            drag_coefficient: 0.45,
+            cross_sectional_area: (79 * units.inch) * (72 * units.inch),
+            diff_ratio: 3.73,
+            tire_radius: 14.5 * units.inch,
+            rolling_resistance: 300 * units.N
+        );
+}
+
+private node truck_transmission {
+    alias output __out:
+        transmission(
+            max_clutch_torque: 600 * units.lb_ft
+        )
+        .add_gear(2.48)
+        .add_gear(1.48)
+        .add_gear(1.00);
+}
+
+public node main {
+    set_engine(chev_truck_454())
+    set_vehicle(truck_vehicle())
+    set_transmission(truck_transmission())
+}
