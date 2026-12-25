@@ -17,6 +17,7 @@ include(${ENGINE_SIM_ROOT}/cmake/Warnings.cmake)
 add_executable(turbo_test
     main.cpp
     ${ENGINE_SIM_ROOT}/src/turbocharger.cpp
+    ${ENGINE_SIM_ROOT}/src/gas_system.cpp
     ${ENGINE_SIM_ROOT}/src/turbo_sound.cpp
 )
 target_link_libraries(turbo_test PRIVATE engine_sim_warnings)

@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
     std::printf("%s, scenario %s, %.0f s, simulation %.0f Hz\n", script.c_str(), scenarioName.c_str(),
         keys.back().time, engine->getSimulationFrequency());
     std::printf("   t s   throttle   target rpm        rpm   manifold kPa     afr   torque Nm%s\n",
-        engine->getTurbochargerCount() > 0 ? "   turbo 0: boost kPa  shaft  exhaust mol/s     K" : "");
+        engine->getTurbochargerCount() > 0 ? "   turbo 0: boost kPa  shaft  exhaust mol/s     K   turbine kPa  wastegate" : "");
     double nextReport = 0, simulated = 0;
     const auto wall0 = std::chrono::steady_clock::now();
     run.play(keys, [&](double t, const headless::Key &k) {
@@ -69,8 +69,9 @@ int main(int argc, char **argv) {
             k.rpm >= 0 ? sim->getFilteredDynoTorque() : 0.0);
         if (engine->getTurbochargerCount() > 0) {
             const Turbocharger *turbo = engine->getTurbocharger(0);
-            std::printf("              %8.1f   %4.2f       %8.2f  %5.0f", turbo->getBoost() / 1000.0,
-                turbo->getShaftFraction(), turbo->getExhaustFlow(), turbo->getExhaustTemperature());
+            std::printf("              %8.1f   %4.2f       %8.2f  %5.0f      %8.1f       %4.2f", turbo->getBoost() / 1000.0,
+                turbo->getShaftFraction(), turbo->getExhaustFlow(), turbo->getExhaustTemperature(),
+                turbo->getTurbinePressure() / 1000.0, turbo->getWastegate());
         }
         std::printf("\n");
         nextReport += reportInterval;

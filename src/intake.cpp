@@ -110,6 +110,12 @@ void Intake::process(double dt) {
     m_system.dissipateExcessVelocity();
     m_system.updateVelocity(dt, m_velocityDecay);
 
+    if (m_turbocharger != nullptr) {
+        // The air came out of the turbo's charge pipes (the fuel did not), or was pushed back into them.
+        m_turbocharger->drawCharge((1.0 - mainMix.p_fuel) * m_flow, m_system.temperature());
+        m_turbocharger->drawCharge((1.0 - idleMix.p_fuel) * idleCircuitFlow, m_system.temperature());
+    }
+
     if (m_flow > 0) {
         m_totalFuelInjected += mainMix.p_fuel * m_flow;
     }

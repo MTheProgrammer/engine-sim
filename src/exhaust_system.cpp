@@ -68,7 +68,10 @@ void ExhaustSystem::process(double dt) {
     const double outletPressure = (m_turbocharger != nullptr)
         ? m_turbocharger->getExhaustBackPressure()
         : units::pressure(1.0, units::atm);
-    m_atmosphere.reset(outletPressure, units::celcius(25.0), airMix);
+    const double outletTemperature = (m_turbocharger != nullptr)
+        ? m_turbocharger->getExhaustBackTemperature()
+        : units::celcius(25.0);
+    m_atmosphere.reset(outletPressure, outletTemperature, airMix);
     GasSystem::FlowParameters flowParams;
     flowParams.crossSectionArea_0 = m_collectorCrossSectionArea;
     flowParams.crossSectionArea_1 = units::area(10, units::m2);
@@ -80,8 +83,9 @@ void ExhaustSystem::process(double dt) {
     flowParams.k_flow = m_outletFlowRate;
 
     m_flow = m_system.flow(flowParams);
-    if (m_turbocharger != nullptr && m_flow < 0) {
-        m_turbocharger->addExhaust(-m_flow, m_system.temperature());  // the gas leaving the collector
+    if (m_turbocharger != nullptr && (m_flow < 0 || m_turbocharger->boostsIntake())) {
+        // The gas leaving the collector (or, from a turbine housing, coming back).
+        m_turbocharger->addExhaust(-m_flow, m_system.temperature());
     }
 
     m_system.dissipateExcessVelocity();

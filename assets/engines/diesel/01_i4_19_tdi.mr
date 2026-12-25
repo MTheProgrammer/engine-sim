@@ -243,7 +243,7 @@ public node i4_19_turbo_diesel {
 
     turbocharger turbo(
         turbocharger_parameters(
-            spool_flow: 80.0 * units.scfm,
+            spool_flow: 100.0 * units.scfm,
             spool_time: 0.6 * units.sec,
             max_shaft_speed: 180000 * units.rpm,
             max_boost: 100.0 * units.kPa,

@@ -249,11 +249,12 @@ public node vw_passat_19_tdi_afn {
     turbocharger turbo(
         turbocharger_parameters(
             // Garrett VNT-15 (GT1749V): small, spools early; about 1 bar at full load.
-            spool_flow: 85.0 * units.scfm,
+            spool_flow: 75.0 * units.scfm,
             spool_time: 0.5 * units.sec,
             max_shaft_speed: 190000 * units.rpm,
             max_boost: 100.0 * units.kPa,
             max_pressure_ratio: 2.1,
+            variable_geometry: true,
             blow_off_valve: false,
             whine_frequency: 8200.0,
             whine_volume: 0.25,        // a VNT on a TDI is mostly whoosh, with a faint whistle

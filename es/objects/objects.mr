@@ -596,20 +596,22 @@ public node impulse_response => __engine_sim__impulse_response {
     alias output __out [impulse_response_channel];
 }
 
-// Turbocharger: a sound source spooled by the exhaust systems that list it as their `turbo` (one turbocharger may
-// serve several). It does not change the engine's breathing.
+// Turbocharger, spooled by the exhaust systems that list it as their `turbo` (one turbocharger may serve several).
+// An intake that lists it as its `turbo` too draws the compressed air, and the exhaust then pushes against the turbine;
+// otherwise the turbo is only heard.
 public node turbocharger_parameters {
-    input spool_flow: 100.0 * units.scfm;       // exhaust flow at which the shaft reaches half its energy
-    input spool_time: 0.8 * units.sec;          // spool-up time constant (it coasts down ~2.5x slower)
+    input spool_flow: 100.0 * units.scfm;       // boost reaches max_boost at about 1.5x this exhaust flow
+    input spool_time: 0.8 * units.sec;          // the shaft's inertia: longer spools more slowly
     input max_shaft_speed: 150000 * units.rpm;  // for reporting
-    input max_pressure_ratio: 2.2;              // at full shaft speed, wastegate shut
+    input max_pressure_ratio: 2.2;              // at full shaft speed and little flow
     input max_boost: 80.0 * units.kPa;          // wastegate set point (gauge)
+    input variable_geometry: false;             // true: a VNT, opening its vanes to hold max_boost, no wastegate
     input blow_off_valve: true;                 // false: the compressor surges (flutter) on a lift instead
     input whine_frequency: 7000.0;              // Hz, the audible whine at full shaft speed
-    // Charge air, when an intake names this turbo as its `turbo` (otherwise the turbo is only heard):
     input compressor_efficiency: 0.7;
     input intercooler_effectiveness: 0.0;       // 0: no intercooler, 1: the charge back to ambient temperature
-    input back_pressure_ratio: 0.8;             // exhaust back pressure per unit of boost
+    input back_pressure_ratio: 0.8;             // exhaust back pressure per unit of boost, on reaching max_boost
+    input charge_volume: 4.0 * units.L;         // pipes and intercooler, compressor to throttle
     input volume: 1.0;
     input whine_volume: 1.0;
     input whoosh_volume: 1.0;
@@ -625,11 +627,13 @@ private node _turbocharger => __engine_sim__turbocharger {
     input max_shaft_speed [float];
     input max_pressure_ratio [float];
     input max_boost [float];
+    input variable_geometry [bool];
     input blow_off_valve [bool];
     input whine_frequency [float];
     input compressor_efficiency [float];
     input intercooler_effectiveness [float];
     input back_pressure_ratio [float];
+    input charge_volume [float];
     input volume [float];
     input whine_volume [float];
     input whoosh_volume [float];
@@ -646,11 +650,13 @@ public node turbocharger {
     input max_shaft_speed: parameters.max_shaft_speed;
     input max_pressure_ratio: parameters.max_pressure_ratio;
     input max_boost: parameters.max_boost;
+    input variable_geometry: parameters.variable_geometry;
     input blow_off_valve: parameters.blow_off_valve;
     input whine_frequency: parameters.whine_frequency;
     input compressor_efficiency: parameters.compressor_efficiency;
     input intercooler_effectiveness: parameters.intercooler_effectiveness;
     input back_pressure_ratio: parameters.back_pressure_ratio;
+    input charge_volume: parameters.charge_volume;
     input volume: parameters.volume;
     input whine_volume: parameters.whine_volume;
     input whoosh_volume: parameters.whoosh_volume;
@@ -665,11 +671,13 @@ public node turbocharger {
             max_shaft_speed: max_shaft_speed,
             max_pressure_ratio: max_pressure_ratio,
             max_boost: max_boost,
+            variable_geometry: variable_geometry,
             blow_off_valve: blow_off_valve,
             whine_frequency: whine_frequency,
             compressor_efficiency: compressor_efficiency,
             intercooler_effectiveness: intercooler_effectiveness,
             back_pressure_ratio: back_pressure_ratio,
+            charge_volume: charge_volume,
             volume: volume,
             whine_volume: whine_volume,
             whoosh_volume: whoosh_volume,
@@ -690,11 +698,13 @@ public node no_turbocharger {
             max_shaft_speed: parameters.max_shaft_speed,
             max_pressure_ratio: parameters.max_pressure_ratio,
             max_boost: parameters.max_boost,
+            variable_geometry: parameters.variable_geometry,
             blow_off_valve: parameters.blow_off_valve,
             whine_frequency: parameters.whine_frequency,
             compressor_efficiency: parameters.compressor_efficiency,
             intercooler_effectiveness: parameters.intercooler_effectiveness,
             back_pressure_ratio: parameters.back_pressure_ratio,
+            charge_volume: parameters.charge_volume,
             volume: parameters.volume,
             whine_volume: parameters.whine_volume,
             whoosh_volume: parameters.whoosh_volume,

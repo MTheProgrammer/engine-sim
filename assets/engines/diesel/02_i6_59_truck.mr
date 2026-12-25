@@ -250,7 +250,7 @@ public node i6_59_truck_diesel {
 
     turbocharger turbo(
         turbocharger_parameters(
-            spool_flow: 160.0 * units.scfm,
+            spool_flow: 200.0 * units.scfm,
             spool_time: 1.2 * units.sec,
             max_shaft_speed: 110000 * units.rpm,
             max_boost: 140.0 * units.kPa,

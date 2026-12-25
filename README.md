@@ -7,8 +7,10 @@
 >
 > This fork starts from upstream `85f7c3b` and no longer tracks it. What it adds:
 >
-> - **Turbochargers**: spool, wastegate, blow-off valve or compressor surge, their sound, and real boost for an
->   intake that draws from one (`turbocharger` in scripts; `assets/engines/atg-video-2/03_2jz_gte.mr`).
+> - **Turbochargers**: a turbine and a compressor on one shaft, moving a conserved mass of gas; spool, wastegate or
+>   variable geometry, blow-off valve or compressor surge, their sound, and real boost for an intake that draws
+>   from one (`turbocharger` in scripts; `assets/engines/diesel/03_vw_passat_19_tdi_afn.mr`. The one in
+>   `assets/engines/atg-video-2/03_2jz_gte.mr` is only heard).
 > - **Diesel engines**: compression ignition, an injection pump with idle and high-idle governors
 >   (`assets/engines/diesel/`).
 > - **Headless use** as an embedded engine sound source: the simulator, synthesizer and script compiler build
@@ -25,8 +27,8 @@
 > - **The application on Windows, macOS and Linux**: the GUI runs on SDL2 and OpenGL 4.1 (a modified copy of
 >   delta-studio in `dependencies/delta-studio/`, see its README), and takes an engine script on the command line:
 >   `engine-sim-app assets/engines/diesel/03_vw_passat_19_tdi_afn.mr`. With a turbocharger the manifold
->   gauge becomes a boost gauge (`boost_units` in the script's settings: psi or kPa); a diesel's ignition lamps and
->   switch are labelled as its injection.
+>   gauge becomes a boost gauge (`boost_units` in the script's settings: psi or kPa) and shaft speed, wastegate, exhaust
+>   pressure and charge temperature join it; a diesel's ignition lamps and switch are labelled as its injection.
 > - **A licence check** (`scripts/check_licenses.py`, a test): nothing that ships is GPL or LGPL, and every
 >   third-party component is listed in `dependencies/licenses.toml`.
 >
