@@ -11,6 +11,7 @@ static const char *Usage =
     "  engine.mr           a script with a main node (default: assets/main.mr)\n"
     "  --frames N          draw N frames, then exit\n"
     "  --start             ignition on and the starter held until the engine runs\n"
+    "  --gas-steps N       steps of the gas flow in each simulation step (default: 8; fewer cost less)\n"
     "  --screenshot FILE   write the last frame to FILE (a BMP) on exit; with --frames\n"
     "  --hidden            do not show the window (for tests)\n";
 
@@ -23,6 +24,7 @@ int main(int argc, char *argv[]) {
             return 0;
         }
         else if (std::strcmp(arg, "--frames") == 0 && i + 1 < argc) options.frames = std::atoi(argv[++i]);
+        else if (std::strcmp(arg, "--gas-steps") == 0 && i + 1 < argc) options.gasSteps = std::atoi(argv[++i]);
         else if (std::strcmp(arg, "--screenshot") == 0 && i + 1 < argc) options.screenshot = argv[++i];
         else if (std::strcmp(arg, "--start") == 0) options.start = true;
         else if (std::strcmp(arg, "--hidden") == 0) options.hidden = true;

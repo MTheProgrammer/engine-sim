@@ -26,7 +26,9 @@ class PistonEngineSimulator : public Simulator {
         virtual void endFrame() override;
         virtual void destroy() override;
 
-        void setFluidSimulationSteps(int steps) { m_fluidSimulationSteps = steps; }
+        // Steps of the gas flow in each step of the mechanism: most of the simulation's cost. 8 unless set; may change
+        // while it runs, so that a host can give distant engines fewer.
+        void setFluidSimulationSteps(int steps) { m_fluidSimulationSteps = (steps > 1) ? steps : 1; }
         int getFluidSimulationSteps() const { return m_fluidSimulationSteps; }
         int getFluidSimulationFrequency() const { return m_fluidSimulationSteps * getSimulationFrequency(); }
 

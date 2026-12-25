@@ -43,6 +43,7 @@ class EngineSimApplication {
             std::string script;      // a script to load in place of assets/main.mr
             std::string screenshot;  // a BMP file for the last frame drawn
             int frames = 0;          // exit after this many frames (0: run until closed)
+            int gasSteps = 0;        // PistonEngineSimulator::setFluidSimulationSteps (0: as it is)
             bool start = false;      // ignition on and the starter held until the engine runs
             bool hidden = false;     // the window is not shown
         };

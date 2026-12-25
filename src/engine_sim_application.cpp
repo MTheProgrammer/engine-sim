@@ -567,6 +567,9 @@ void EngineSimApplication::loadEngine(
     }
 
     m_simulator = engine->createSimulator(vehicle, transmission);
+    if (m_options.gasSteps > 0) {
+        static_cast<PistonEngineSimulator *>(m_simulator)->setFluidSimulationSteps(m_options.gasSteps);
+    }
 
     createObjects(engine);
 

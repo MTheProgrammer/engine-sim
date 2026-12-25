@@ -2,9 +2,10 @@
 //
 //   engine_render <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]
 //                 [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--intake V] [--pipe V]
-//                 [--sources PREFIX]
+//                 [--sources PREFIX] [--gas-steps N]
 //
 // --sources also writes PREFIX_exhaust.wav, PREFIX_intake.wav and PREFIX_engine.wav (Synthesizer::AudioSources).
+// --gas-steps sets the steps of the gas flow in each simulation step (8 by default; fewer cost less).
 // The second line's options override the script's sound settings (Synthesizer::AudioParameters).
 //
 // <engine.mr> is a script with a `main` node (set_engine / set_vehicle / set_transmission), as a path relative to
@@ -17,6 +18,7 @@
 #include "headless_run.h"
 
 #include "../common/wav.h"
+#include "piston_engine_simulator.h"
 
 #include <algorithm>
 #include <chrono>
@@ -31,7 +33,7 @@
 int main(int argc, char **argv) {
     const char *usage = "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]\n"
         "    [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--intake V] [--pipe V]\n"
-        "    [--sources PREFIX]\n";
+        "    [--sources PREFIX] [--gas-steps N]\n";
     if (argc < 3) {
         std::fprintf(stderr, usage, argv[0]);
         return 2;
@@ -39,6 +41,7 @@ int main(int argc, char **argv) {
     const std::string script = argv[1], outPath = argv[2];
     std::string scenarioName = "pull", sourcesPrefix;
     unsigned seed = 1;
+    int gasSteps = 0;  // 0: as it is
     double reportInterval = 1.0;
     using Audio = Synthesizer::AudioParameters;
     const struct { const char *name; float Audio::*parameter; } audioOptions[] = {
@@ -51,6 +54,7 @@ int main(int argc, char **argv) {
         if (std::strcmp(argv[i], "--scenario") == 0) scenarioName = argv[i + 1];
         else if (std::strcmp(argv[i], "--sources") == 0) sourcesPrefix = argv[i + 1];
         else if (std::strcmp(argv[i], "--seed") == 0) seed = static_cast<unsigned>(std::atoi(argv[i + 1]));
+        else if (std::strcmp(argv[i], "--gas-steps") == 0) gasSteps = std::atoi(argv[i + 1]);
         else if (std::strcmp(argv[i], "--report") == 0) reportInterval = std::atof(argv[i + 1]);
         else {
             const auto option = std::find_if(std::begin(audioOptions), std::end(audioOptions),
@@ -76,6 +80,7 @@ int main(int argc, char **argv) {
     }
     Engine *engine = run.engine();
     Simulator *sim = run.simulator();
+    if (gasSteps > 0) static_cast<PistonEngineSimulator *>(sim)->setFluidSimulationSteps(gasSteps);
     Audio audio = sim->synthesizer().getAudioParameters();
     for (const auto &[parameter, value] : overrides) audio.*parameter = value;
     sim->synthesizer().setAudioParameters(audio);
