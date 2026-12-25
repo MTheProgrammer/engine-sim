@@ -6,6 +6,7 @@
 #include <cmath>
 #include <assert.h>
 #include <algorithm>
+#include <iterator>
 
 namespace {
     // Exhaust gauge pressure (Pa) to the synthesizer's input.
@@ -19,7 +20,8 @@ PistonEngineSimulator::PistonEngineSimulator() {
     m_derivativeFilter.m_dt = 1.0;
     m_fluidSimulationSteps = 8;
     m_airDrawn = 0;
-    m_lastGasPressure = -1;
+    std::fill(std::begin(m_lastGasPressure), std::end(m_lastGasPressure), 0.0);
+    m_gasPressureKnown = false;
     m_airFlow[0] = m_airFlow[1] = 0;
 }
 
@@ -511,9 +513,9 @@ void PistonEngineSimulator::writeToSynthesizer() {
     }
 
     // The engine's own noise. With a turbocharger the mouth of the intake is the compressor's.
-    double gasPressure = 0;
+    double gasPressure[EngineNoiseInput::Places] = {};
     for (int i = 0; i < cylinderCount; ++i) {
-        gasPressure += m_engine->getChamber(i)->m_system.pressure();
+        gasPressure[i % EngineNoiseInput::Places] += m_engine->getChamber(i)->m_system.pressure();
     }
 
     double airFlow = m_airDrawn / timestep;
@@ -538,14 +540,18 @@ void PistonEngineSimulator::writeToSynthesizer() {
     m_airFlow[1] += smoothing * (m_airFlow[0] - m_airFlow[1]);
 
     EngineNoiseInput noise;
-    if (m_lastGasPressure >= 0) {
+    if (m_gasPressureKnown) {
         constexpr double BarPerMillisecond = units::bar / (1.0E-3 * units::sec);
         constexpr double PerMillisecond = 1.0 / (1.0E-3 * units::sec);
-        noise.knock = static_cast<float>((gasPressure - m_lastGasPressure) / timestep / BarPerMillisecond);
+        for (int i = 0; i < EngineNoiseInput::Places; ++i) {
+            noise.knock[i] =
+                static_cast<float>((gasPressure[i] - m_lastGasPressure[i]) / timestep / BarPerMillisecond);
+        }
         noise.induction = static_cast<float>((m_airFlow[1] - lastAirFlow) / timestep / PerMillisecond);
         noise.airFlow = static_cast<float>(m_airFlow[1]);
     }
-    m_lastGasPressure = gasPressure;
+    std::copy(std::begin(gasPressure), std::end(gasPressure), m_lastGasPressure);
+    m_gasPressureKnown = true;
 
     // The waves in the exhaust pipes, driven by what left the cylinders in this step.
     for (size_t i = 0; i < m_pipes.size(); ++i) {

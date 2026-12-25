@@ -69,7 +69,8 @@ class PistonEngineSimulator : public Simulator {
         std::vector<TurboControls> m_turboControls;   // this step's, one per turbocharger
         double m_airDrawn;                            // this step's, into the intakes (mol)
 
-        double m_lastGasPressure;   // summed over the cylinders, Pa (negative: not known yet)
+        double m_lastGasPressure[EngineNoiseInput::Places];  // summed over the cylinders there, Pa
+        bool m_gasPressureKnown;    // the last step's
         double m_airFlow[2];        // into the intakes, mol/s: smoothed once and twice
 
         int m_fluidSimulationSteps;

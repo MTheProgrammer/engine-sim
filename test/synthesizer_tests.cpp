@@ -271,7 +271,7 @@ EngineNoise::Output noiseLevel(float knock, float induction, float airFlow) {
     for (int i = 0; i < 44100; ++i) {
         EngineNoiseInput input;
         const bool pulse = i % 882 < 20;
-        input.knock = pulse ? knock : 0.0f;
+        input.knock[0] = pulse ? knock : 0.0f;
         input.induction = pulse ? induction : 0.0f;
         input.airFlow = airFlow;
         const EngineNoise::Output o = noise.render(input);
@@ -372,6 +372,31 @@ TEST(SynthesizerTests, EngineNoiseFollowsItsInputs) {
     EXPECT_GT(noiseLevel(0, 0, 5).intake, noiseLevel(0, 0, 1).intake);
 }
 
+TEST(SynthesizerTests, KnocksSoundUnlikeEachOther) {
+    // The clatter of a diesel was one sound, repeated: two equal knocks were alike to the last bit, whichever cylinder's.
+    const auto likeness = [](int firstPlace, int secondPlace, float knock) {
+        EngineNoise noise;
+        constexpr int Length = 8820;
+        std::vector<double> x;
+        for (int i = 0; i < 2 * Length; ++i) {
+            EngineNoiseInput input;
+            if (i % Length < 40) input.knock[(i < Length) ? firstPlace : secondPlace] = knock;
+            x.push_back(noise.render(input).block);
+        }
+        double ab = 0, aa = 0, bb = 0;
+        for (int i = 0; i < 1500; ++i) {
+            ab += x[i] * x[i + Length];
+            aa += x[i] * x[i];
+            bb += x[i + Length] * x[i + Length];
+        }
+        return std::fabs(ab) / std::sqrt(aa * bb);
+    };
+    EXPECT_LT(likeness(0, 0, 40.0f), 0.98);  // the same cylinder: its turbulence differs
+    EXPECT_GT(likeness(0, 0, 40.0f), 0.3);   // but it is the same cylinder
+    EXPECT_LT(likeness(0, 1, 40.0f), likeness(0, 0, 40.0f));
+    EXPECT_GT(likeness(0, 0, 1.0f), 0.98);   // a petrol engine's burn is smooth
+}
+
 TEST(SynthesizerTests, EngineNoiseHasItsOwnVolumes) {
     // With a silent exhaust, the engine is heard by its noise, and not at all with its volumes at zero.
     for (const float volume : { 0.0f, 1.0f }) {
@@ -384,7 +409,7 @@ TEST(SynthesizerTests, EngineNoiseHasItsOwnVolumes) {
         for (int i = 0; i < 3000; ++i) {
             const double exhaust = 0;
             EngineNoiseInput noise;
-            noise.knock = (i % 200 < 5) ? 50.0f : 0.0f;
+            noise.knock[0] = (i % 200 < 5) ? 50.0f : 0.0f;
             noise.airFlow = 5.0f;
             synth.writeInput(&exhaust, nullptr, &noise);
         }
