@@ -129,7 +129,7 @@ public node audi_i5_2_2L {
         plenum_cross_section_area: 10.0 * units.cm2,
         intake_flow_rate: k_carb(500.0),
         idle_flow_rate: k_carb(0.0),
-        idle_throttle_plate_position: 0.995
+        idle_throttle_plate_position: 0.992  // with less air it dies without the starter
     )
 
     exhaust_system_parameters es_params(
@@ -219,4 +219,36 @@ public node audi_i5_2_2L {
             rev_limit: 7500 * units.rpm
         )
     )
+}
+
+// As in atg-video-1/07_audi_i5.mr.
+private node audi_vehicle {
+    alias output __out:
+        vehicle(
+            mass: 2844 * units.lb,
+            drag_coefficient: 0.3,
+            cross_sectional_area: (66 * units.inch) * (50 * units.inch),
+            diff_ratio: 3.55,
+            tire_radius: 10 * units.inch,
+            rolling_resistance: 500 * units.N
+        );
+}
+
+private node audi_transmission {
+    alias output __out:
+        transmission(
+            max_clutch_torque: 200 * units.lb_ft
+        )
+        .add_gear(3.417)
+        .add_gear(2.105)
+        .add_gear(1.429)
+        .add_gear(1.088)
+        .add_gear(0.970)
+        .add_gear(0.912);
+}
+
+public node main {
+    set_engine(audi_i5_2_2L())
+    set_vehicle(audi_vehicle())
+    set_transmission(audi_transmission())
 }

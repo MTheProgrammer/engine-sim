@@ -750,6 +750,10 @@ void EngineSimApplication::loadScript() {
         std::ifstream log(errorLog);
         std::fprintf(stderr, "engine-sim-app: %s did not compile (%s):\n", script.c_str(), errorLog.string().c_str());
         for (std::string line; std::getline(log, line);) std::fprintf(stderr, "  %s\n", line.c_str());
+        if (!m_options.script.empty()) {
+            std::fprintf(stderr, "  (An engine script needs a `public node main` that sets its engine; a library of parts, "
+                "such as radial.mr, has none and cannot be run.)\n");
+        }
     }
 
     if (compiled) {

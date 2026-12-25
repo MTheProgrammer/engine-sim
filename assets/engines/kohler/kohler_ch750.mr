@@ -151,3 +151,30 @@ public node kohler_ch750 {
             rev_limit: 5000 * units.rpm
         ))
 }
+
+// A steady load, as in atg-video-1/02_kohler_ch750.mr.
+private node load_vehicle {
+    alias output __out:
+        vehicle(
+            mass: 563 * units.lb,
+            drag_coefficient: 0.1,
+            cross_sectional_area: (20 * units.inch) * (47 * units.inch),
+            diff_ratio: 2.353,
+            tire_radius: 8.5 * units.inch,
+            rolling_resistance: 10000 * units.N
+        );
+}
+
+private node load_transmission {
+    alias output __out:
+        transmission(
+            max_clutch_torque: 35 * units.lb_ft
+        )
+        .add_gear(1.0);
+}
+
+public node main {
+    set_engine(kohler_ch750())
+    set_vehicle(load_vehicle())
+    set_transmission(load_transmission())
+}

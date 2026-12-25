@@ -7,6 +7,7 @@
 #include "piston_engine_simulator.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -494,3 +495,29 @@ TEST(HeadlessTests, MeasuringTorqueLeavesNoSound) {
     EXPECT_EQ(r.audio().size(), r.intakeAudio().size());
     EXPECT_EQ(r.audio().size(), r.engineAudio().size());
 }
+
+// Every script in assets/engines runs on its own, but for radial.mr, a library of parts.
+std::vector<std::string> bundledEngines() {
+    namespace fs = std::filesystem;
+    std::vector<std::string> scripts;
+    for (const fs::directory_entry &file : fs::recursive_directory_iterator(fs::path(ENGINE_SIM_ASSETS_DIR) / "engines")) {
+        if (file.path().extension() != ".mr" || file.path().filename() == "radial.mr") continue;
+        scripts.push_back(fs::relative(file.path(), ENGINE_SIM_ASSETS_DIR).generic_string());
+    }
+    std::sort(scripts.begin(), scripts.end());
+    return scripts;
+}
+
+class BundledEngines : public ::testing::TestWithParam<std::string> {};
+
+TEST_P(BundledEngines, Loads) {
+    headless::Run r;
+    load(&r, GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(Scripts, BundledEngines, ::testing::ValuesIn(bundledEngines()),
+    [](const ::testing::TestParamInfo<std::string> &info) {
+        std::string name = info.param;
+        std::replace_if(name.begin(), name.end(), [](char c) { return !std::isalnum(static_cast<unsigned char>(c)); }, '_');
+        return name;
+    });
