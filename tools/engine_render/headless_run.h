@@ -46,6 +46,11 @@ class Run {
         Simulator *simulator() const { return m_simulator; }
         const std::vector<int16_t> &audio() const { return m_audio; }
 
+        // The same moments by where they come from (Synthesizer::AudioSources).
+        const std::vector<int16_t> &exhaustAudio() const { return m_exhaustAudio; }
+        const std::vector<int16_t> &intakeAudio() const { return m_intakeAudio; }
+        const std::vector<int16_t> &engineAudio() const { return m_engineAudio; }
+
     private:
         void unload();
 
@@ -53,7 +58,7 @@ class Run {
         Vehicle *m_vehicle = nullptr;
         Transmission *m_transmission = nullptr;
         Simulator *m_simulator = nullptr;
-        std::vector<int16_t> m_audio;
+        std::vector<int16_t> m_audio, m_exhaustAudio, m_intakeAudio, m_engineAudio;
 };
 
 }  // namespace headless

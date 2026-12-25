@@ -56,7 +56,8 @@ class TurboSound {
         TurboSound();
 
         void initialize(double whineFrequency, double sampleRate, uint32_t seed);
-        float render(const TurboControls &controls);
+        // All of it; *wastegate (when given) is the part of it that leaves by the exhaust, not at the compressor.
+        float render(const TurboControls &controls, float *wastegate = nullptr);
 
     protected:
         float noise();

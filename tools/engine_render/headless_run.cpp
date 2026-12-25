@@ -75,7 +75,7 @@ void Run::unload() {
     m_vehicle = nullptr;
     m_transmission = nullptr;
     m_engine = nullptr;
-    m_audio.clear();
+    for (std::vector<int16_t> *audio : { &m_audio, &m_exhaustAudio, &m_intakeAudio, &m_engineAudio }) audio->clear();
 }
 
 bool Run::load(const std::string &script, const std::string &esDir, const std::string &assetsDir, unsigned seed,
@@ -169,7 +169,11 @@ void Run::play(const std::vector<Key> &keys, const std::function<void(double, co
     const double duration = keys.back().time;
     const double frame = 1.0 / 60.0;
     Synthesizer &synth = m_simulator->synthesizer();
-    std::vector<int16_t> block(4096);
+    std::vector<int16_t> *const outputs[] = { &m_audio, &m_exhaustAudio, &m_intakeAudio, &m_engineAudio };
+    constexpr int BlockSize = 4096;
+    std::vector<int16_t> blocks[4];
+    for (std::vector<int16_t> &block : blocks) block.resize(BlockSize);
+    const Synthesizer::AudioSources sources = { blocks[0].data(), blocks[1].data(), blocks[2].data(), blocks[3].data() };
     double t = 0;
     while (t < duration) {
         const Key k = sample(keys, t);
@@ -190,9 +194,11 @@ void Run::play(const std::vector<Key> &keys, const std::function<void(double, co
             synth.renderAudio();
             synth.endInputBlock();
             int n;
-            while ((n = m_simulator->readAudioOutput(static_cast<int>(block.size()), block.data())) > 0) {
-                m_audio.insert(m_audio.end(), block.begin(), block.begin() + n);
-                if (n < static_cast<int>(block.size())) break;
+            while ((n = m_simulator->readAudioOutput(BlockSize, sources)) > 0) {
+                for (int i = 0; i < 4; ++i) {
+                    outputs[i]->insert(outputs[i]->end(), blocks[i].begin(), blocks[i].begin() + n);
+                }
+                if (n < BlockSize) break;
             }
         }
 

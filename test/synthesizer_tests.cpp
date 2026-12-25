@@ -419,3 +419,45 @@ TEST(SynthesizerTests, EngineNoiseHasItsOwnVolumes) {
         synth.destroy();
     }
 }
+
+TEST(SynthesizerTests, SourcesAddUpToTheMix) {
+    Synthesizer::Parameters params = standardParameters(1);
+    params.turboCount = 1;
+    Synthesizer synth;
+    synth.initialize(params);
+    setIdentityImpulseResponses(synth, 1);
+    for (int i = 0; i < 3000; ++i) {
+        const double exhaust = 2000.0 * std::sin(0.06 * i);
+        TurboControls turbo;
+        turbo.shaftSpeed = 0.8f;
+        turbo.whine = turbo.whoosh = turbo.wastegate = 0.5f;
+        EngineNoiseInput noise;
+        noise.knock[1] = (i % 200 < 5) ? 50.0f : 0.0f;
+        noise.airFlow = 5.0f;
+        synth.writeInput(&exhaust, &turbo, &noise);
+    }
+    synth.endInputBlock();
+    synth.renderAudio();
+
+    constexpr int Count = 1500;
+    std::vector<int16_t> mix(Count), exhaust(Count), intake(Count), engine(Count);
+    Synthesizer::AudioSources sources;
+    sources.mix = mix.data();
+    sources.exhaust = exhaust.data();
+    sources.intake = intake.data();
+    sources.engine = engine.data();
+    ASSERT_EQ(synth.readAudioOutput(Count, sources), Count);
+    for (int i = 0; i < Count; ++i) ASSERT_NEAR(mix[i], exhaust[i] + intake[i] + engine[i], 2);
+    for (const std::vector<int16_t> &source : { exhaust, intake, engine }) EXPECT_GT(rms(source), 10.0);
+
+    // What is left out is still taken from the stream, and past its end there is silence.
+    sources = Synthesizer::AudioSources();
+    std::fill(engine.begin(), engine.end(), int16_t(123));
+    sources.engine = engine.data();
+    const int left = synth.readAudioOutput(Count, sources);
+    ASSERT_LT(left, Count);
+    EXPECT_EQ(engine[Count - 1], 0);
+    EXPECT_EQ(synth.readAudioOutput(Count, mix.data()), 0);
+
+    synth.destroy();
+}

@@ -12,6 +12,7 @@
 #include "random.h"
 #include "engine_noise.h"
 
+#include <array>
 #include <cinttypes>
 #include <thread>
 #include <mutex>
@@ -56,6 +57,16 @@ class Synthesizer {
             AudioParameters initialAudioParameters;
         };
 
+        // Where readAudioOutput() puts what each part of the engine sounds like, for a host that places them apart
+        // (the exhaust at the tailpipe, the intake at its mouth, the engine in its bay): mono, all of the same
+        // moment. They add up to the mix, but for its limiter. A null one is left out.
+        struct AudioSources {
+            int16_t *mix = nullptr;
+            int16_t *exhaust = nullptr;  // through its muffler, its pipes, the crackle, wastegates
+            int16_t *intake = nullptr;   // the air drawn; the turbochargers' whine and blow-off
+            int16_t *engine = nullptr;   // the block: combustion noise
+        };
+
     public:
         Synthesizer();
         ~Synthesizer();
@@ -77,7 +88,10 @@ class Synthesizer {
         void endAudioRenderingThread();
         void destroy();
 
-        int readAudioOutput(int samples, int16_t *buffer);
+        // Takes the next samples, padded with silence; returns how many there were. Either the mix or the sources:
+        // both take from the same stream.
+        int readAudioOutput(int samples, int16_t *mix);
+        int readAudioOutput(int samples, const AudioSources &sources);
 
         // One simulation step: a sample per input channel, and the controls of each turbocharger (turboCount of
         // them; may be null when there are none). Without `noise` the engine is heard by its exhaust only. `pipes`:
@@ -133,7 +147,10 @@ class Synthesizer {
 
         void updateLeveler();
         void audioRenderingThread();
-        int16_t renderSample(int inputOffset);
+        // The mix, then the sources in AudioSources' order.
+        static constexpr size_t OutputCount = 4;
+        using Frame = std::array<int16_t, OutputCount>;
+        Frame renderSample(int inputOffset);
         double inputDistance(double s1, double s0) const;
 
         // Calls write(f) for each audio-rate sample between the previous input sample (f = 0) and this one (f = 1).
@@ -158,8 +175,8 @@ class Synthesizer {
         double m_inputWriteOffset;
         double m_lastInputSampleOffset;
 
-        RingBuffer<int16_t> m_audioBuffer;  // under m_lock0
-        std::vector<int16_t> m_rendered;    // the render thread's, before it goes into m_audioBuffer
+        RingBuffer<Frame> m_audioBuffer;  // under m_lock0
+        std::vector<Frame> m_rendered;    // the render thread's, before it goes into m_audioBuffer
         int m_audioBufferSize;
 
         float m_inputSampleRate;

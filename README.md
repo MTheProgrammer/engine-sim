@@ -11,6 +11,9 @@
 >   muffled by its turbine (an open wastegate lets more past), and an idle that is quieter than full load. Each has a
 >   setting in the engine scripts (`block_volume`, `intake_volume` and `leveling` of `engine`, `exhaust_muffling` of
 >   `turbocharger`) and a key in the application (J, K, L, O + scroll).
+> - **Separate sources**: a host can take the exhaust, the intake and the engine as three streams of the same moment
+>   and place each where it is on the car (`readAudioOutput` with `Synthesizer::AudioSources`; `engine_render
+>   --sources PREFIX`), or their mix as before.
 > - **Exhaust pipes**: the pressure waves in the headers, collector and tailpipe are simulated for their sound: the
 >   resonances of the pipes, the rhythm of unequal headers, the rasp and hiss under load (`pipe_volume` of `engine`,
 >   `tailpipe_length` of `exhaust_system`; I + scroll).
