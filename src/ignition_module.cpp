@@ -7,7 +7,6 @@
 #include <cmath>
 
 IgnitionModule::IgnitionModule() {
-    m_plugs = nullptr;
     m_crankshaft = nullptr;
     m_timingCurve = nullptr;
     m_cylinderCount = 0;
@@ -17,41 +16,24 @@ IgnitionModule::IgnitionModule() {
     m_revLimit = 0;
     m_limiterDuration = 0;
 
-    m_compressionIgnition = false;
-    m_fullLoadFuel = nullptr;
-    m_injectionRate = 0;
-    m_idleSpeed = 0;
-    m_idleGovernorGain = 0;
-    m_governedSpeed = 0;
-    m_governorDroop = 0;
 }
 
 IgnitionModule::~IgnitionModule() {
-    assert(m_plugs == nullptr);
 }
 
 void IgnitionModule::destroy() {
-    delete[] m_plugs;
-
-    m_plugs = nullptr;
+    m_plugs.clear();
     m_cylinderCount = 0;
 }
 
 void IgnitionModule::initialize(const Parameters &params) {
     m_cylinderCount = params.cylinderCount;
-    m_plugs = new SparkPlug[m_cylinderCount];
+    m_plugs.assign(m_cylinderCount, SparkPlug());
     m_crankshaft = params.crankshaft;
     m_timingCurve = params.timingCurve;
     m_revLimit = params.revLimit;
     m_limiterDuration = params.limiterDuration;
 
-    m_compressionIgnition = params.compressionIgnition;
-    m_fullLoadFuel = params.fullLoadFuel;
-    m_injectionRate = params.injectionRate;
-    m_idleSpeed = params.idleSpeed;
-    m_idleGovernorGain = params.idleGovernorGain;
-    m_governedSpeed = params.governedSpeed;
-    m_governorDroop = params.governorDroop;
 }
 
 void IgnitionModule::setFiringOrder(int cylinderIndex, double angle) {
@@ -129,31 +111,4 @@ double IgnitionModule::getTimingAdvance() {
 
 IgnitionModule::SparkPlug *IgnitionModule::getPlug(int i) {
     return &m_plugs[((i % m_cylinderCount) + m_cylinderCount) % m_cylinderCount];
-}
-
-double IgnitionModule::getFuelDemand(double pedal) const {
-    const double speed = std::fabs(m_crankshaft->m_body.v_theta);
-
-    // Low-idle governor: more fuel the further the engine falls below idle.
-    double idle = 0.0;
-    if (m_idleSpeed > 0) {
-        idle = clamp(m_idleGovernorGain * (m_idleSpeed - speed) / m_idleSpeed);
-    }
-
-    double demand = std::fmax(clamp(pedal), idle);
-
-    // High-idle governor: the fuel tapers off up to the governed speed.
-    if (m_governedSpeed > 0) {
-        const double droop = std::fmax(m_governorDroop, 1E-6);
-        demand *= clamp((m_governedSpeed - speed) / droop);
-    }
-
-    return demand;
-}
-
-double IgnitionModule::getInjectionQuantity(double pedal) const {
-    if (!m_compressionIgnition || m_fullLoadFuel == nullptr) return 0.0;
-
-    const double speed = std::fabs(m_crankshaft->m_body.v_theta);
-    return getFuelDemand(pedal) * std::fmax(m_fullLoadFuel->sampleTriangle(speed), 0.0);
 }

@@ -3,30 +3,26 @@
 
 #include "simulator.h"
 
-#include "engine.h"
-#include "transmission.h"
 #include "combustion_chamber.h"
-#include "vehicle.h"
-#include "synthesizer.h"
-#include "dynamometer.h"
-#include "starter_motor.h"
-#include "derivative_filter.h"
-#include "vehicle_drag_constraint.h"
 #include "delay_filter.h"
+#include "exhaust_pipes.h"
+#include "derivative_filter.h"
+#include "turbo_sound.h"
+#include "vehicle_drag_constraint.h"
 
 #include "scs.h"
 
-#include <chrono>
+#include <vector>
 
 class PistonEngineSimulator : public Simulator {
     public:
         PistonEngineSimulator();
         virtual ~PistonEngineSimulator() override;
 
-        void loadSimulation(Engine *engine, Vehicle *vehicle, Transmission *transmission);
+        virtual void loadSimulation(Engine *engine, Vehicle *vehicle, Transmission *transmission) override;
 
-        virtual double getTotalExhaustFlow() const;
-        void endFrame();
+        virtual double getTotalExhaustFlow() const override;
+        virtual void endFrame() override;
         virtual void destroy() override;
 
         void setFluidSimulationSteps(int steps) { m_fluidSimulationSteps = steps; }
@@ -39,35 +35,43 @@ class PistonEngineSimulator : public Simulator {
 
     protected:
         virtual void simulateStep_() override;
+        virtual void writeToSynthesizer() override;
+        virtual void simulationFrequencyChanged() override;
 
-    protected:
         void placeAndInitialize();
         void initializeDelayFilters();
-        virtual void simulationFrequencyChanged() override;
+        void initializeSound();
+        void initializePipes();
+        double exhaustGain(int cylinder) const;  // a cylinder's exhaust pressure (Pa) to the synthesizer's input
         void placeCylinder(int i);
-        
-    protected:
-        virtual void writeToSynthesizer() override;
 
     protected:
-        DelayFilter *m_delayFilters;
-
-        atg_scs::FixedPositionConstraint *m_crankConstraints;
-        atg_scs::ClutchConstraint *m_crankshaftLinks;
-        atg_scs::RotationFrictionConstraint *m_crankshaftFrictionConstraints;
-        atg_scs::LineConstraint *m_cylinderWallConstraints;
-        atg_scs::LinkConstraint *m_linkConstraints;
+        // The rigid-body system holds pointers into these: sized once in loadSimulation, emptied in destroy.
+        std::vector<atg_scs::FixedPositionConstraint> m_crankConstraints;
+        std::vector<atg_scs::ClutchConstraint> m_crankshaftLinks;
+        std::vector<atg_scs::RotationFrictionConstraint> m_crankshaftFrictionConstraints;
+        std::vector<atg_scs::LineConstraint> m_cylinderWallConstraints;
+        std::vector<atg_scs::LinkConstraint> m_linkConstraints;
         atg_scs::RigidBody m_vehicleMass;
         VehicleDragConstraint m_vehicleDrag;
 
-        std::chrono::steady_clock::time_point m_simulationStart;
-        std::chrono::steady_clock::time_point m_simulationEnd;
+        std::vector<DelayFilter> m_delayFilters;      // one per cylinder: its exhaust pulse's travel time
+        std::vector<double> m_exhaustSamples;         // this step's, one per exhaust system
 
-        Engine *m_engine;
-        Transmission *m_transmission;
-        Vehicle *m_vehicle;
+        struct Pipes {
+            ExhaustPipes waves;
+            std::vector<int> cylinders;     // that this exhaust system serves
+            std::vector<double> portFlow;   // this step's, one per cylinder of these
+            double gain = 0;                // Pa to the synthesizer's input
+        };
+        std::vector<Pipes> m_pipes;                   // one per exhaust system
+        std::vector<double> m_pipeSamples;            // this step's, likewise
+        std::vector<TurboControls> m_turboControls;   // this step's, one per turbocharger
+        double m_airDrawn;                            // this step's, into the intakes (mol)
 
-        double *m_exhaustFlowStagingBuffer;
+        double m_lastGasPressure[EngineNoiseInput::Places];  // summed over the cylinders there, Pa
+        bool m_gasPressureKnown;    // the last step's
+        double m_airFlow[2];        // into the intakes, mol/s: smoothed once and twice
 
         int m_fluidSimulationSteps;
 };

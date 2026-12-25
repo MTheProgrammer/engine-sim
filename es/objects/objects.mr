@@ -72,8 +72,8 @@ public node fuel => __engine_sim__fuel {
     input ignition_delay_a [float]: 0.08 * units.sec / 1000.0;
     input ignition_delay_pressure_exponent [float]: 1.02;
     input ignition_delay_activation_temperature [float]: 4650.0;
-    input premixed_burn_fraction [float]: 0.8;              // of the fuel injected during the delay
-    input premixed_burn_time [float]: 0.25 * units.sec / 1000.0;
+    input premixed_burn_fraction [float]: 0.8;              // of the fuel injected during the delay, when lean
+    input premixed_burn_time [float]: 0.45 * units.sec / 1000.0;
     input diffusion_burn_rate [float]: 120.0;               // 1/s per unit of turbulence
     input latent_heat [float]: 250.0 * units.kJ / units.kg;
     alias output __out [fuel_channel];
@@ -89,7 +89,7 @@ public node diesel_fuel {
     input ignition_delay_a: 0.08 * units.sec / 1000.0;
     input ignition_delay_activation_temperature: 4650.0;
     input premixed_burn_fraction: 0.8;
-    input premixed_burn_time: 0.25 * units.sec / 1000.0;
+    input premixed_burn_time: 0.45 * units.sec / 1000.0;
     input diffusion_burn_rate: 120.0;
     alias output __out:
         fuel(
@@ -135,6 +135,10 @@ private node _engine => __engine_sim__engine {
     input hf_gain [float];
     input jitter [float];
     input noise [float];
+    input leveling [float];
+    input block_volume [float];
+    input intake_volume [float];
+    input pipe_volume [float];
 
     alias output __out [engine_channel];
 }
@@ -159,6 +163,10 @@ public node engine {
     input hf_gain: 0.01;
     input jitter: 0.5;
     input noise: 1.0;
+    input leveling: 0.75;                       // 1: the exhaust as loud at idle as at full load, 0: as simulated
+    input block_volume: 1.0;                    // combustion noise (a diesel's clatter)
+    input intake_volume: 1.0;
+    input pipe_volume: 1.0;                     // the pressure waves in the exhaust pipes, beside its impulse response
 
     alias output __out [_engine]:
         _engine(
@@ -177,7 +185,11 @@ public node engine {
             simulation_frequency: simulation_frequency,
             hf_gain: hf_gain,
             jitter: jitter,
-            noise: noise
+            noise: noise,
+            leveling: leveling,
+            block_volume: block_volume,
+            intake_volume: intake_volume,
+            pipe_volume: pipe_volume
         );
 }
 
@@ -552,6 +564,7 @@ private node _intake => __engine_sim__intake {
     input runner_length [float];
     input velocity_decay [float];
     input premix_fuel [bool];
+    input overrun_pressure [float];
     input turbo [turbocharger_channel];
     alias output __out [intake_channel];
 }
@@ -569,6 +582,8 @@ public node intake {
     input runner_length: parameters.runner_length;
     input velocity_decay: parameters.velocity_decay;
     input premix_fuel: parameters.premix_fuel;
+    // Below this pressure in the plenum an air valve opens (idle air valve, dashpot), on the overrun; 0: none.
+    input overrun_pressure: 20.0 * units.kPa;
     // A turbocharger (one that an exhaust system drives) to draw the air from at its boost pressure. Default: none,
     // the intake breathes the atmosphere.
     input turbo: no_turbocharger();
@@ -585,6 +600,7 @@ public node intake {
             runner_length: runner_length,
             velocity_decay: velocity_decay,
             premix_fuel: premix_fuel,
+            overrun_pressure: overrun_pressure,
             turbo: turbo
         );
 }
@@ -596,20 +612,23 @@ public node impulse_response => __engine_sim__impulse_response {
     alias output __out [impulse_response_channel];
 }
 
-// Turbocharger: a sound source spooled by the exhaust systems that list it as their `turbo` (one turbocharger may
-// serve several). It does not change the engine's breathing.
+// Turbocharger, spooled by the exhaust systems that list it as their `turbo` (one turbocharger may serve several).
+// An intake that lists it as its `turbo` too draws the compressed air, and the exhaust then pushes against the turbine;
+// otherwise the turbo is only heard.
 public node turbocharger_parameters {
-    input spool_flow: 100.0 * units.scfm;       // exhaust flow at which the shaft reaches half its energy
-    input spool_time: 0.8 * units.sec;          // spool-up time constant (it coasts down ~2.5x slower)
+    input spool_flow: 100.0 * units.scfm;       // boost reaches max_boost at about 1.5x this exhaust flow
+    input spool_time: 0.8 * units.sec;          // the shaft's inertia: longer spools more slowly
     input max_shaft_speed: 150000 * units.rpm;  // for reporting
-    input max_pressure_ratio: 2.2;              // at full shaft speed, wastegate shut
+    input max_pressure_ratio: 2.2;              // at full shaft speed and little flow
     input max_boost: 80.0 * units.kPa;          // wastegate set point (gauge)
+    input variable_geometry: false;             // true: a VNT, opening its vanes to hold max_boost, no wastegate
     input blow_off_valve: true;                 // false: the compressor surges (flutter) on a lift instead
     input whine_frequency: 7000.0;              // Hz, the audible whine at full shaft speed
-    // Charge air, when an intake names this turbo as its `turbo` (otherwise the turbo is only heard):
     input compressor_efficiency: 0.7;
     input intercooler_effectiveness: 0.0;       // 0: no intercooler, 1: the charge back to ambient temperature
-    input back_pressure_ratio: 0.8;             // exhaust back pressure per unit of boost
+    input back_pressure_ratio: 0.8;             // exhaust back pressure per unit of boost, on reaching max_boost
+    input charge_volume: 4.0 * units.L;         // pipes and intercooler, compressor to throttle
+    input exhaust_muffling: 1.0;                // how much of the exhaust's sound the turbine takes (0: none)
     input volume: 1.0;
     input whine_volume: 1.0;
     input whoosh_volume: 1.0;
@@ -625,11 +644,14 @@ private node _turbocharger => __engine_sim__turbocharger {
     input max_shaft_speed [float];
     input max_pressure_ratio [float];
     input max_boost [float];
+    input variable_geometry [bool];
     input blow_off_valve [bool];
     input whine_frequency [float];
     input compressor_efficiency [float];
     input intercooler_effectiveness [float];
     input back_pressure_ratio [float];
+    input charge_volume [float];
+    input exhaust_muffling [float];
     input volume [float];
     input whine_volume [float];
     input whoosh_volume [float];
@@ -646,11 +668,14 @@ public node turbocharger {
     input max_shaft_speed: parameters.max_shaft_speed;
     input max_pressure_ratio: parameters.max_pressure_ratio;
     input max_boost: parameters.max_boost;
+    input variable_geometry: parameters.variable_geometry;
     input blow_off_valve: parameters.blow_off_valve;
     input whine_frequency: parameters.whine_frequency;
     input compressor_efficiency: parameters.compressor_efficiency;
     input intercooler_effectiveness: parameters.intercooler_effectiveness;
     input back_pressure_ratio: parameters.back_pressure_ratio;
+    input charge_volume: parameters.charge_volume;
+    input exhaust_muffling: parameters.exhaust_muffling;
     input volume: parameters.volume;
     input whine_volume: parameters.whine_volume;
     input whoosh_volume: parameters.whoosh_volume;
@@ -665,11 +690,14 @@ public node turbocharger {
             max_shaft_speed: max_shaft_speed,
             max_pressure_ratio: max_pressure_ratio,
             max_boost: max_boost,
+            variable_geometry: variable_geometry,
             blow_off_valve: blow_off_valve,
             whine_frequency: whine_frequency,
             compressor_efficiency: compressor_efficiency,
             intercooler_effectiveness: intercooler_effectiveness,
             back_pressure_ratio: back_pressure_ratio,
+            charge_volume: charge_volume,
+            exhaust_muffling: exhaust_muffling,
             volume: volume,
             whine_volume: whine_volume,
             whoosh_volume: whoosh_volume,
@@ -690,11 +718,14 @@ public node no_turbocharger {
             max_shaft_speed: parameters.max_shaft_speed,
             max_pressure_ratio: parameters.max_pressure_ratio,
             max_boost: parameters.max_boost,
+            variable_geometry: parameters.variable_geometry,
             blow_off_valve: parameters.blow_off_valve,
             whine_frequency: parameters.whine_frequency,
             compressor_efficiency: parameters.compressor_efficiency,
             intercooler_effectiveness: parameters.intercooler_effectiveness,
             back_pressure_ratio: parameters.back_pressure_ratio,
+            charge_volume: parameters.charge_volume,
+            exhaust_muffling: parameters.exhaust_muffling,
             volume: parameters.volume,
             whine_volume: parameters.whine_volume,
             whoosh_volume: parameters.whoosh_volume,
@@ -713,6 +744,7 @@ public node exhaust_system_parameters {
     input primary_flow_rate: k_carb(100.0);
     input audio_volume: 1.0;
     input velocity_decay: 1.0;
+    input afterburn: 1.0;                       // crackle on the overrun: how readily unburnt fuel lights (0: never)
 }
 
 private node _exhaust_system => __engine_sim__exhaust_system {
@@ -720,9 +752,11 @@ private node _exhaust_system => __engine_sim__exhaust_system {
     input collector_cross_section_area [float];
     input outlet_flow_rate [float];
     input primary_tube_length [float];
+    input tailpipe_length [float];
     input primary_flow_rate [float];
     input audio_volume [float];
     input velocity_decay [float];
+    input afterburn [float];
     input impulse_response [impulse_response];
     input turbo [turbocharger_channel];
     alias output __out [exhaust_system_channel];
@@ -734,9 +768,11 @@ public node exhaust_system {
     input collector_cross_section_area: parameters.collector_cross_section_area;
     input outlet_flow_rate: parameters.outlet_flow_rate;   
     input primary_tube_length: parameters.primary_tube_length;
+    input tailpipe_length: length;              // from the collector to the open end, as heard
     input primary_flow_rate: parameters.primary_flow_rate;
     input audio_volume: parameters.audio_volume;
     input velocity_decay: parameters.velocity_decay;
+    input afterburn: parameters.afterburn;
     input impulse_response;
     input turbo: no_turbocharger();
     alias output __out [_exhaust_system]:
@@ -745,9 +781,11 @@ public node exhaust_system {
             collector_cross_section_area: collector_cross_section_area,
             outlet_flow_rate: outlet_flow_rate,
             primary_tube_length: primary_tube_length,
+            tailpipe_length: tailpipe_length,
             primary_flow_rate: primary_flow_rate,
             audio_volume: audio_volume,
             velocity_decay: velocity_decay,
+            afterburn: afterburn,
             impulse_response: impulse_response,
             turbo: turbo
         );

@@ -31,16 +31,22 @@ namespace es_script {
             params.timingCurve = m_timingCurve->generate(context);
             params.cylinderCount = engine->getCylinderCount();
             params.limiterDuration = m_limiterDuration;
-            params.compressionIgnition = m_compressionIgnition;
-            params.fullLoadFuel = (m_fullLoadFuel != nullptr)
-                ? m_fullLoadFuel->generate(context)
-                : nullptr;
-            params.injectionRate = m_injectionRate;
-            params.idleSpeed = m_idleSpeed;
-            params.idleGovernorGain = m_idleGovernorGain;
-            params.governedSpeed = m_governedSpeed;
-            params.governorDroop = m_governorDroop;
             engine->getIgnitionModule()->initialize(params);
+
+            // compression_ignition: the module's events start injections, metered by a pump (a diesel).
+            if (m_compressionIgnition) {
+                InjectionPump::Parameters pump;
+                pump.crankshaft = engine->getCrankshaft(0);
+                pump.fullLoadFuel = (m_fullLoadFuel != nullptr)
+                    ? m_fullLoadFuel->generate(context)
+                    : nullptr;
+                pump.injectionRate = m_injectionRate;
+                pump.idleSpeed = m_idleSpeed;
+                pump.idleGovernorGain = m_idleGovernorGain;
+                pump.governedSpeed = m_governedSpeed;
+                pump.governorDroop = m_governorDroop;
+                engine->setInjectionPump(pump);
+            }
 
             for (const Post &post : m_posts) {
                 std::set<IgnitionWireNode::Connection> connections =

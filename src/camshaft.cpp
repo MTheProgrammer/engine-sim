@@ -9,7 +9,6 @@
 
 Camshaft::Camshaft() {
     m_crankshaft = nullptr;
-    m_lobeAngles = nullptr;
     m_lobeProfile = nullptr;
     m_lobes = 0;
     m_advance = 0;
@@ -17,12 +16,10 @@ Camshaft::Camshaft() {
 }
 
 Camshaft::~Camshaft() {
-    assert(m_lobeAngles == nullptr);
 }
 
 void Camshaft::initialize(const Parameters &params) {
-    m_lobeAngles = new double[params.lobes];
-    memset(m_lobeAngles, 0, sizeof(double) * params.lobes);
+    m_lobeAngles.assign(params.lobes, double());
 
     m_lobes = params.lobes;
     m_crankshaft = params.crankshaft;
@@ -32,8 +29,7 @@ void Camshaft::initialize(const Parameters &params) {
 }
 
 void Camshaft::destroy() {
-    delete[] m_lobeAngles;
-    m_lobeAngles = nullptr;
+    m_lobeAngles.clear();
 
     m_lobes = 0;
 }

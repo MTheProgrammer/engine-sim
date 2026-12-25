@@ -1,5 +1,7 @@
 #include "../include/load_simulation_cluster.h"
 
+#include <climits>
+
 #include "../include/engine_sim_application.h"
 #include "../include/ui_utilities.h"
 
@@ -234,8 +236,9 @@ void LoadSimulationCluster::drawSystemStatus(const Bounds &bounds) {
     grid.v_cells = 4;
     grid.h_cells = 1;
 
+    const Engine *engine = m_simulator->getEngine();
     drawText(
-        "Ignition",
+        (engine != nullptr && engine->isCompressionIgnition()) ? "Injection" : "Ignition",
         grid.get(left, 0, 0).inset(10.0f),
         20.0,
         Bounds::lm);

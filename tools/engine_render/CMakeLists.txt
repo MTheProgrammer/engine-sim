@@ -1,16 +1,20 @@
-# Headless renderer: compiles an engine script, runs the simulator with the dynamometer holding the crank speed (as an
-# embedding host does), plays a throttle/rpm scenario and writes the synthesizer's output to a WAV file. Deterministic:
-# the audio is rendered on the simulation thread, so two runs of the same build give the same samples.
+# The headless build: the simulator, synthesizer and script compiler without the GUI application.
+#   engine_render     compiles an engine script, runs it with the dynamometer holding the crank speed (as an
+#                     embedding host does) through a throttle/rpm scenario, and writes the audio to a WAV file
+#   engine_sim_tests  the unit tests and end-to-end engine runs (test/*.cpp, googletest; ctest runs them)
+# Deterministic: the audio is rendered on the simulation thread, so two runs of the same build and seed give the
+# same samples.
 # Needs bison >= 3.2 and flex (piranha's parser is generated) and the submodules (git submodule update --init).
 # macOS ships bison 2.3: brew install bison, then add -DBISON_EXECUTABLE=$(brew --prefix bison)/bin/bison.
 # From this directory (CXX picks the compiler, e.g. CXX=clang++-18):
-#   cmake --preset release && cmake --build --preset release
+#   cmake --preset release && cmake --build --preset release && ctest --preset release
 #   ../../build/engine_render/release/engine_render engines/atg-video-2/03_2jz.mr out.wav
 cmake_minimum_required(VERSION 3.16)
 project(engine_render CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # scripts/check_licenses.py reads which files the build compiles
 if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif ()
@@ -25,6 +29,13 @@ endif ()
 
 find_package(BISON 3.2 REQUIRED)
 find_package(FLEX REQUIRED)
+if (NOT FLEX_INCLUDE_DIR)
+    # FlexLexer.h beside the executable: winflexbison, unpacked or from Chocolatey (whose bin/ holds only a launcher)
+    get_filename_component(FLEX_FOLDER ${FLEX_EXECUTABLE} DIRECTORY)
+    find_path(FLEX_INCLUDE_DIR FlexLexer.h REQUIRED
+        HINTS ${FLEX_FOLDER} ${FLEX_FOLDER}/../lib/winflexbison3/tools ${FLEX_FOLDER}/../lib/winflexbison/tools)
+    set(FLEX_INCLUDE_DIRS ${FLEX_INCLUDE_DIR})
+endif ()
 set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
 file(MAKE_DIRECTORY ${GEN})
 BISON_TARGET(piranha_parser ${SUB}/piranha/flex-bison/specification.y ${GEN}/parser.auto.cpp
@@ -34,16 +45,8 @@ FLEX_TARGET(piranha_scanner ${SUB}/piranha/flex-bison/scanner.l ${GEN}/scanner.a
 ADD_FLEX_BISON_DEPENDENCY(piranha_scanner piranha_parser)
 
 # The simulator (no UI, no app), the script compiler, and their dependencies.
-set(ENGINE_SIM_CORE audio_buffer camshaft combustion_chamber connecting_rod convolution_filter crankshaft
-    cylinder_bank cylinder_head delay_filter derivative_filter direct_throttle_linkage dynamometer engine
-    exhaust_system feedback_comb_filter filter fuel function gas_system gaussian_filter governor ignition_module
-    impulse_response intake jitter_filter leveling_filter low_pass_filter part piston piston_engine_simulator simulator
-    standard_valvetrain starter_motor synthesizer throttle transmission turbo_sound turbocharger utilities valvetrain vehicle
-    vehicle_drag_constraint vtec_valvetrain)
-set(CORE_SOURCES)
-foreach (f ${ENGINE_SIM_CORE})
-    list(APPEND CORE_SOURCES ${ENGINE_SIM_ROOT}/src/${f}.cpp)
-endforeach ()
+include(${ENGINE_SIM_ROOT}/cmake/Sources.cmake)
+set(CORE_SOURCES ${ENGINE_SIM_CORE_SOURCES})
 file(GLOB SCRIPTING_SOURCES ${ENGINE_SIM_ROOT}/scripting/src/*.cpp)
 file(GLOB PIRANHA_SOURCES ${SUB}/piranha/src/*.cpp)
 list(FILTER PIRANHA_SOURCES EXCLUDE REGEX "/main\\.cpp$")
@@ -71,10 +74,49 @@ endif ()
 find_package(Threads REQUIRED)
 target_link_libraries(engine_sim_headless PUBLIC Threads::Threads)
 if (APPLE)
+    target_include_directories(engine_sim_headless SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shim/macos)  # malloc.h
     target_link_libraries(engine_sim_headless PUBLIC "-framework Accelerate")  # ConvolutionFilter's FFT path
 endif ()
+
+# The run itself (script -> simulator -> audio), shared by the renderer and the end-to-end tests.
+add_library(engine_sim_headless_run STATIC headless_run.cpp)
+target_link_libraries(engine_sim_headless_run PUBLIC engine_sim_headless PRIVATE engine_sim_warnings)
 
 add_executable(engine_render main.cpp)
 target_compile_definitions(engine_render PRIVATE
     ENGINE_SIM_ES_DIR="${ENGINE_SIM_ROOT}/es" ENGINE_SIM_ASSETS_DIR="${ENGINE_SIM_ROOT}/assets")
-target_link_libraries(engine_render PRIVATE engine_sim_headless engine_sim_warnings)
+target_link_libraries(engine_render PRIVATE engine_sim_headless_run engine_sim_warnings)
+
+# The unit tests (test/*.cpp, googletest) against the same headless core, and end-to-end runs of real engines.
+# -DENGINE_SIM_TESTS=OFF builds the renderer alone (googletest is downloaded at configure time).
+option(ENGINE_SIM_TESTS "Build the unit and end-to-end tests" ON)
+if (ENGINE_SIM_TESTS)
+    include(FetchContent)
+    FetchContent_Declare(googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+
+    # test/headless_tests.cpp is this project's only (the root build's test target has no script compiler).
+    file(GLOB TEST_SOURCES ${ENGINE_SIM_ROOT}/test/*.cpp)
+    add_executable(engine_sim_tests ${TEST_SOURCES})
+    target_compile_definitions(engine_sim_tests PRIVATE
+        ENGINE_SIM_ES_DIR="${ENGINE_SIM_ROOT}/es" ENGINE_SIM_ASSETS_DIR="${ENGINE_SIM_ROOT}/assets")
+    target_include_directories(engine_sim_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(engine_sim_tests PRIVATE engine_sim_headless_run gtest_main)
+
+    enable_testing()
+    include(GoogleTest)
+    gtest_discover_tests(engine_sim_tests DISCOVERY_TIMEOUT 60)
+endif ()
+
+# No GPL or LGPL code in what ships (dependencies/licenses.toml): this build's compiled files and options checked.
+find_package(Python3 3.11 COMPONENTS Interpreter)
+if (Python3_FOUND)
+    add_test(NAME licenses_self_test COMMAND Python3::Interpreter ${ENGINE_SIM_ROOT}/scripts/check_licenses.py --self-test)
+    add_test(NAME licenses COMMAND Python3::Interpreter ${ENGINE_SIM_ROOT}/scripts/check_licenses.py
+        --build ${CMAKE_BINARY_DIR} --binary $<TARGET_FILE:engine_render>)
+else ()
+    message(WARNING "engine_render: no Python >= 3.11, the licence check (scripts/check_licenses.py) is not a test")
+endif ()

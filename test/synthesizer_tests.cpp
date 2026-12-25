@@ -1,190 +1,421 @@
 #include <gtest/gtest.h>
 
+#include "../include/exhaust_pipes.h"
 #include "../include/synthesizer.h"
 
 #include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <thread>
+#include <vector>
 
-using namespace std::chrono_literals;
+namespace {
 
-void setupStandardSynthesizer(Synthesizer &synth) {
+constexpr int kChannels = 2;
+constexpr float kInputRate = 10000.0f;
+constexpr float kAudioRate = 44100.0f;
+
+// The parts of the chain that add randomness are off unless a test turns them on, and the leveler's gain is fixed.
+Synthesizer::Parameters standardParameters(int channels = kChannels) {
     Synthesizer::Parameters params;
-    params.audioBufferSize = 512 * 16;
-    params.audioSampleRate = 16;
-    params.inputBufferSize = 256;
-    params.inputChannelCount = 8;
-    params.inputSampleRate = 32;
+    params.audioBufferSize = 44100;
+    params.audioSampleRate = kAudioRate;
+    params.inputBufferSize = 44100;
+    params.inputChannelCount = channels;
+    params.inputSampleRate = kInputRate;
 
     Synthesizer::AudioParameters audioParams;
-    audioParams.airNoise = 0.0;
-    audioParams.inputSampleNoise = 0.0;
-    audioParams.levelerMaxGain = 1.0;
-    audioParams.levelerMinGain = 1.0;
-    audioParams.dF_F_mix = 0.0;
+    audioParams.airNoise = 0.0f;
+    audioParams.inputSampleNoise = 0.0f;
+    audioParams.levelerMaxGain = 1.0f;
+    audioParams.levelerMinGain = 1.0f;
+    audioParams.dF_F_mix = 0.0f;
     params.initialAudioParameters = audioParams;
-
-    synth.initialize(params);
+    return params;
 }
 
-void setupSynchronizedSynthesizer(Synthesizer &synth) {
-    Synthesizer::Parameters params;
-    params.audioBufferSize = 512 * 16;
-    params.audioSampleRate = 32;
-    params.inputBufferSize = 1024;
-    params.inputChannelCount = 8;
-    params.inputSampleRate = 32;
-
-    Synthesizer::AudioParameters audioParams;
-    audioParams.airNoise = 0.0;
-    audioParams.inputSampleNoise = 0.0;
-    audioParams.levelerMaxGain = 1.0;
-    audioParams.levelerMinGain = 1.0;
-    audioParams.dF_F_mix = 0.0;
-    params.initialAudioParameters = audioParams;
-
-    synth.initialize(params);
+// An impulse response that passes its input through.
+void setIdentityImpulseResponses(Synthesizer &synth, int channels = kChannels) {
+    const int16_t impulse[] = { INT16_MAX };
+    for (int i = 0; i < channels; ++i) {
+        synth.initializeImpulseResponse(impulse, 1, 1.0f, i);
+    }
 }
+
+// `samples` input samples of a 100 Hz tone on every channel.
+void writeTone(Synthesizer &synth, int samples, double amplitude, int channels = kChannels) {
+    std::vector<double> data(static_cast<size_t>(channels));
+    for (int i = 0; i < samples; ++i) {
+        const double v = amplitude * std::sin(2 * 3.14159265358979 * 100.0 * i / kInputRate);
+        for (double &d : data) d = v;
+        synth.writeInput(data.data());
+    }
+}
+
+// What the audio thread does, on this thread: render while there is input, collecting the output.
+std::vector<int16_t> renderAll(Synthesizer &synth) {
+    std::vector<int16_t> output, block(4096);
+    synth.endInputBlock();
+    while (synth.pendingInputSamples() > 0) {
+        synth.renderAudio();
+        synth.endInputBlock();
+
+        int n;
+        while ((n = synth.readAudioOutput(static_cast<int>(block.size()), block.data())) > 0) {
+            output.insert(output.end(), block.begin(), block.begin() + n);
+        }
+    }
+
+    return output;
+}
+
+double rms(const std::vector<int16_t> &samples) {
+    double sum = 0;
+    for (int16_t s : samples) sum += double(s) * s;
+    return samples.empty() ? 0.0 : std::sqrt(sum / double(samples.size()));
+}
+
+}  // namespace
 
 TEST(SynthesizerTests, SynthesizerSanityCheck) {
     Synthesizer synth;
-    setupStandardSynthesizer(synth);
-    synth.destroy();
-}
-/*
-TEST(SynthesizerTests, SynthesizerConversionTest) {
-    Synthesizer synth;
-    setupStandardSynthesizer(synth);
-
-    EXPECT_NEAR(synth.inputSampleToTimeOffset(0.0), 0.0, 1E-6);
-    EXPECT_NEAR(synth.inputSampleToTimeOffset(1.0), 1 / 32.0, 1E-6);
-
-    EXPECT_NEAR(synth.audioSampleToTimeOffset(0), -0.5, 1E-6);
-
+    synth.initialize(standardParameters());
     synth.destroy();
 }
 
-TEST(SynthesizerTests, SynthesizerTrimTest) {
+TEST(SynthesizerTests, NothingToReadBeforeAnyInput) {
     Synthesizer synth;
-    setupStandardSynthesizer(synth);
+    synth.initialize(standardParameters());
 
-    const double timeOffset0 = synth.audioSampleToTimeOffset(0);
-
-    synth.trimInput(0.5, false);
-
-    const double timeOffset1 = synth.audioSampleToTimeOffset(8);
-
-    EXPECT_NEAR(timeOffset1, timeOffset0, 1E-6);
+    // An underrun is padded with silence, and reported as nothing read.
+    int16_t output[64];
+    for (int16_t &s : output) s = 123;
+    EXPECT_EQ(synth.readAudioOutput(64, output), 0);
+    for (int16_t s : output) EXPECT_EQ(s, 0);
+    EXPECT_EQ(synth.pendingInputSamples(), 0);
 
     synth.destroy();
 }
 
-TEST(SynthesizerTests, SynthesizerSampleTest) {
+TEST(SynthesizerTests, ResamplesInputToTheAudioRate) {
     Synthesizer synth;
-    setupStandardSynthesizer(synth);
+    synth.initialize(standardParameters());
+    setIdentityImpulseResponses(synth);
 
-    for (int i = 0; i < 1024; ++i) {
-        const double v = (double)i;
-        const double data[] = { v, v, v, v, v, v, v, v };
-        synth.writeInput(data);
+    constexpr int inputSamples = 5000;  // half a second
+    writeTone(synth, inputSamples, 1000.0);
+    const std::vector<int16_t> output = renderAll(synth);
+
+    const double expected = inputSamples * double(kAudioRate) / kInputRate;
+    EXPECT_NEAR(double(output.size()), expected, 2.0);
+    EXPECT_GT(rms(output), 100.0);
+
+    synth.destroy();
+}
+
+TEST(SynthesizerTests, SilenceInSilenceOut) {
+    Synthesizer synth;
+    synth.initialize(standardParameters());
+    setIdentityImpulseResponses(synth);
+
+    writeTone(synth, 2000, 0.0);
+    const std::vector<int16_t> output = renderAll(synth);
+
+    ASSERT_FALSE(output.empty());
+    for (int16_t s : output) ASSERT_EQ(s, 0);
+
+    synth.destroy();
+}
+
+TEST(SynthesizerTests, OutputIsClampedNotWrapped) {
+    Synthesizer synth;
+    synth.initialize(standardParameters());
+    setIdentityImpulseResponses(synth);
+
+    // Far beyond full scale: the output saturates, on both sides, instead of wrapping around.
+    writeTone(synth, 5000, 1.0E6);
+    const std::vector<int16_t> output = renderAll(synth);
+
+    int high = 0, low = 0;
+    for (int16_t s : output) {
+        if (s == INT16_MAX) ++high;
+        if (s == INT16_MIN) ++low;
+    }
+    EXPECT_GT(high, 100);
+    EXPECT_GT(low, 100);
+
+    synth.destroy();
+}
+
+TEST(SynthesizerTests, RepeatsForASeedAndFollowsIt) {
+    std::vector<int16_t> outputs[3];
+    const uint32_t seeds[] = { 1, 1, 2 };
+    for (int run = 0; run < 3; ++run) {
+        Synthesizer::Parameters params = standardParameters();
+        params.initialAudioParameters.airNoise = 1.0f;
+
+        Synthesizer synth;
+        synth.initialize(params);
+        synth.setNoiseSeed(seeds[run]);
+        setIdentityImpulseResponses(synth);
+        writeTone(synth, 3000, 1000.0);
+        outputs[run] = renderAll(synth);
+        synth.destroy();
     }
 
-    const double end_t = 1023 / 32.0;
-
-    const double v0 = synth.sampleInput(end_t, 0);
-    const double v1 = synth.sampleInput(end_t - 1 / 64.0, 0);
-
-    EXPECT_NEAR(v0, 1023.0, 1E-6);
-    EXPECT_NEAR(v1, 1022.5, 1E-6);
-
-    synth.trimInput(0.5);
-
-    const double v0_trim = synth.sampleInput(end_t, 0);
-    const double v1_trim = synth.sampleInput(end_t - 1 / 64.0, 0);
-
-    EXPECT_NEAR(v0, v0_trim, 1E-6);
-    EXPECT_NEAR(v1, v1_trim, 1E-6);
-
-    synth.destroy();
-}
-*/
-
-TEST(SynthesizerTests, SynthesizerSystemTestSingleThread) {
-    constexpr int inputSamples = 64;
-    constexpr int outputSamples = 63;
-
-    Synthesizer synth;
-    setupSynchronizedSynthesizer(synth);
-
-    int16_t *output = new int16_t[outputSamples];
-    int totalSamples = 0;
-
-    for (int i = 0; i < inputSamples;) {
-        for (int j = 0; j < 16; ++j, ++i) {
-            const double v = (double)i;
-            const double data[] = { v, v, v, v, v, v, v, v };
-            synth.writeInput(data);
-        }
-
-        synth.endInputBlock();
-        synth.renderAudio();
-
-        totalSamples += synth.readAudioOutput(16, output + totalSamples);
-        int a = 0;
-    }
-
-    const int rem = synth.readAudioOutput(outputSamples - totalSamples, output + totalSamples);
-
-    EXPECT_EQ(rem, outputSamples - totalSamples);
-
-    for (int i = 0; i < 16; ++i) {
-        EXPECT_EQ(output[i], 0);
-    }
-
-    for (int i = 16; i < outputSamples; ++i) {
-        EXPECT_EQ(output[i], (i - 16) * 10 * 8);
-    }
-
-    synth.destroy();
-    delete[] output;
+    ASSERT_FALSE(outputs[0].empty());
+    EXPECT_EQ(outputs[0], outputs[1]);
+    EXPECT_NE(outputs[0], outputs[2]);
 }
 
-TEST(SynthesizerTests, SynthesizerSystemTest) {
-    constexpr int inputSamples = 1024;
-    constexpr int outputSamples = 1023;
-
+TEST(SynthesizerTests, AudioThreadRendersWhatIsWritten) {
     Synthesizer synth;
-    setupSynchronizedSynthesizer(synth);
+    synth.initialize(standardParameters());
+    setIdentityImpulseResponses(synth);
     synth.startAudioRenderingThread();
 
-    int16_t *output = new int16_t[outputSamples];
-    int totalSamples = 0;
-
-    for (int i = 0; i < inputSamples;) {
-        for (int j = 0; j < 16; ++j, ++i) {
-            const double v = (double)i;
-            const double data[] = { v, v, v, v, v, v, v, v };
-            synth.writeInput(data);
+    // The thread renders at most 2000 samples ahead of the reader, so read as it goes; it hands a block over some
+    // time after it has taken the input, so wait for the audio itself (with a deadline rather than forever).
+    constexpr int inputSamples = 5000, blockSamples = 250;
+    const size_t expectedSamples = static_cast<size_t>(inputSamples * double(kAudioRate) / kInputRate) - 2;
+    std::vector<int16_t> output, block(4096);
+    auto drain = [&] {
+        int n;
+        while ((n = synth.readAudioOutput(static_cast<int>(block.size()), block.data())) > 0) {
+            output.insert(output.end(), block.begin(), block.begin() + n);
         }
-
-        const int samplesReturned = synth.readAudioOutput(8, output + totalSamples);
-        totalSamples += samplesReturned;
+    };
+    for (int i = 0; i < inputSamples; i += blockSamples) {
+        writeTone(synth, blockSamples, 1000.0);
+        synth.endInputBlock();
+        drain();
     }
 
-    synth.endInputBlock();
-    synth.waitProcessed();
-
-    const int rem = synth.readAudioOutput(outputSamples - totalSamples, output + totalSamples);
-    EXPECT_EQ(rem, outputSamples - totalSamples);
-
-    for (int i = 0; i < 16; ++i) {
-        EXPECT_EQ(output[i], 0);
-    }
-
-    for (int i = 16; i < outputSamples; ++i) {
-        EXPECT_EQ(output[i], std::min(32767, (i - 16) * 10 * 8));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (output.size() < expectedSamples && std::chrono::steady_clock::now() < deadline) {
+        synth.endInputBlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        drain();
     }
 
     synth.endAudioRenderingThread();
-    synth.destroy();
+    drain();
 
-    delete[] output;
+    const double expected = inputSamples * double(kAudioRate) / kInputRate;
+    EXPECT_NEAR(double(output.size()), expected, 2.0);
+    EXPECT_GT(rms(output), 100.0);
+
+    synth.destroy();
+}
+
+TEST(SynthesizerTests, NoInputChannels) {
+    // An engine without an exhaust system: nothing to render, and the audio thread starts and stops.
+    Synthesizer synth;
+    synth.initialize(standardParameters(0));
+    synth.startAudioRenderingThread();
+
+    synth.endInputBlock();
+    int16_t output[16];
+    EXPECT_EQ(synth.readAudioOutput(16, output), 0);
+    EXPECT_EQ(synth.pendingInputSamples(), 0);
+
+    synth.endAudioRenderingThread();
+    synth.destroy();
+}
+
+namespace {
+
+// The settled level of a tone at `amplitude`, for an exhaust whose full load is a peak of 10000.
+double levelOf(double amplitude, float leveling, int turbo = -1, float bypass = 0.0f, float muffling = 1.0f) {
+    Synthesizer::Parameters params = standardParameters(1);
+    params.turboCount = 1;
+    params.initialAudioParameters.levelerMaxGain = 1000.0f;
+    params.initialAudioParameters.levelerMinGain = 1.0E-5f;
+    params.initialAudioParameters.levelerTarget = 10000.0f;
+    params.initialAudioParameters.leveling = leveling;
+    params.initialAudioParameters.turboMuffling = muffling;
+
+    Synthesizer synth;
+    synth.initialize(params);
+    setIdentityImpulseResponses(synth, 1);
+    synth.setExhaust(0, 10000.0, turbo, 1.0);
+
+    TurboControls controls;
+    controls.bypass = bypass;
+    for (int i = 0; i < 20000; ++i) {
+        const double v = amplitude * std::sin(2 * 3.14159265358979 * 100.0 * i / kInputRate);
+        synth.writeInput(&v, &controls);
+        if (i % 1000 == 999) synth.endInputBlock();
+        if (i % 1000 == 999) while (synth.pendingInputSamples() > 0) {
+            synth.renderAudio();
+            synth.endInputBlock();
+            int16_t block[4096];
+            while (synth.readAudioOutput(4096, block) > 0) { /* kept short: only the end is measured */ }
+        }
+    }
+    // The last stretch, on its own.
+    std::vector<int16_t> output;
+    for (int i = 0; i < 2000; ++i) {
+        const double v = amplitude * std::sin(2 * 3.14159265358979 * 100.0 * i / kInputRate);
+        synth.writeInput(&v, &controls);
+    }
+    output = renderAll(synth);
+    synth.destroy();
+    return rms(output);
+}
+
+// EngineNoise's level for a pulse train of `knock` or `induction` at 50 Hz.
+EngineNoise::Output noiseLevel(float knock, float induction, float airFlow) {
+    EngineNoise noise;
+    double block = 0, intake = 0;
+    for (int i = 0; i < 44100; ++i) {
+        EngineNoiseInput input;
+        const bool pulse = i % 882 < 20;
+        input.knock[0] = pulse ? knock : 0.0f;
+        input.induction = pulse ? induction : 0.0f;
+        input.airFlow = airFlow;
+        const EngineNoise::Output o = noise.render(input);
+        block += double(o.block) * o.block;
+        intake += double(o.intake) * o.intake;
+    }
+    EngineNoise::Output level;
+    level.block = static_cast<float>(std::sqrt(block / 44100));
+    level.intake = static_cast<float>(std::sqrt(intake / 44100));
+    return level;
+}
+
+}  // namespace
+
+TEST(SynthesizerTests, LevelingKeepsAsMuchDynamicsAsItIsToldTo) {
+    // A hundredth of full load: as loud when fully leveled, a hundredth when not, and a tenth halfway.
+    EXPECT_NEAR(levelOf(100.0, 1.0f) / levelOf(10000.0, 1.0f), 1.0, 0.05);
+    EXPECT_NEAR(levelOf(100.0, 0.5f) / levelOf(10000.0, 0.5f), 0.1, 0.01);
+    EXPECT_NEAR(levelOf(100.0, 0.0f) / levelOf(10000.0, 0.0f), 0.01, 0.002);
+}
+
+TEST(SynthesizerTests, TurbineMufflesTheExhaustAndTheWastegateLetsItPast) {
+    const double open = levelOf(5000.0, 0.0f);
+    const double turbine = levelOf(5000.0, 0.0f, 0);
+    const double wastegate = levelOf(5000.0, 0.0f, 0, 1.0f);
+    EXPECT_LT(turbine, 0.8 * open);
+    EXPECT_GT(wastegate, 1.1 * turbine);
+    EXPECT_LT(wastegate, open);
+    EXPECT_NEAR(levelOf(5000.0, 0.0f, 0, 0.0f, 0.0f), open, 0.01 * open);
+}
+
+// The sound of ExhaustPipes for one pulse out of the first port, then silence; or a steady flow out of all of them.
+std::vector<double> pipeSound(ExhaustPipes &pipes, size_t ports, double pulse, double steady, int samples) {
+    std::vector<double> sound, flow(ports, steady);
+    for (int i = 0; i < samples; ++i) {
+        flow[0] = steady + ((i < 20) ? pulse * std::sin(3.14159265 * i / 20) : 0.0);
+        sound.push_back(pipes.step(flow.data(), 800.0));
+    }
+    return sound;
+}
+
+double pipeRms(const std::vector<double> &x, size_t from, size_t to) {
+    double sum = 0;
+    for (size_t i = from; i < to; ++i) sum += x[i] * x[i];
+    return std::sqrt(sum / static_cast<double>(to - from));
+}
+
+TEST(SynthesizerTests, ExhaustPipesCarryAndReflectAPulse) {
+    constexpr double Rate = 10000;
+    ExhaustPipes::Parameters params;
+    params.headerLengths = { 0.6, 0.6 };
+    params.tailpipeLength = 2.0;
+    ExhaustPipes pipes;
+    pipes.initialize(params, Rate, 1);
+
+    // Silent at rest; then nothing before the wave has come 2.6 m at some 500 m/s, then an echo that dies away.
+    EXPECT_EQ(pipeRms(pipeSound(pipes, 2, 0, 0, 1000), 0, 1000), 0.0);
+    const std::vector<double> x = pipeSound(pipes, 2, 0.05, 0, 10000);
+    EXPECT_LT(pipeRms(x, 0, 30), 1E-3 * pipeRms(x, 45, 100));
+    EXPECT_GT(pipeRms(x, 100, 400), 0.02 * pipeRms(x, 45, 100));
+    EXPECT_LT(pipeRms(x, 8000, 10000), 0.01 * pipeRms(x, 45, 100));
+}
+
+TEST(SynthesizerTests, ExhaustPipesHissWithTheFlowAndStayBounded) {
+    ExhaustPipes::Parameters params;
+    params.headerLengths = { 0.6, 0.9, 1.2 };
+    double hiss[2];
+    for (int i = 0; i < 2; ++i) {
+        ExhaustPipes pipes;
+        pipes.initialize(params, 10000, 1);
+        hiss[i] = pipeRms(pipeSound(pipes, 3, 0, (i + 1) * 0.02, 20000), 10000, 20000);
+    }
+    EXPECT_GT(hiss[0], 0.0);
+    EXPECT_GT(hiss[1], 3.0 * hiss[0]);  // much more than in proportion
+
+    // An impossible flow, and pipes shorter than a sample's travel.
+    params.headerLengths = { 0.0, 0.01 };
+    params.tailpipeLength = 0.0;
+    ExhaustPipes pipes;
+    pipes.initialize(params, 10000, 1);
+    for (const double x : pipeSound(pipes, 2, 1E6, 1E3, 20000)) {
+        ASSERT_TRUE(std::isfinite(x));
+        ASSERT_LT(std::fabs(x), 1E7);
+    }
+}
+
+TEST(SynthesizerTests, EngineNoiseFollowsItsInputs) {
+    EXPECT_EQ(noiseLevel(0, 0, 0).block, 0.0f);
+    EXPECT_EQ(noiseLevel(0, 0, 0).intake, 0.0f);
+
+    // Louder with a harder knock, but compressed; each input only in its own output.
+    const float soft = noiseLevel(10, 0, 0).block, hard = noiseLevel(100, 0, 0).block;
+    EXPECT_GT(hard, 2 * soft);
+    EXPECT_LT(hard, 10 * soft);
+    EXPECT_EQ(noiseLevel(100, 0, 0).intake, 0.0f);
+    EXPECT_EQ(noiseLevel(0, 1, 1).block, 0.0f);
+    EXPECT_GT(noiseLevel(0, 1, 0).intake, noiseLevel(0, 0.1f, 0).intake);
+    EXPECT_GT(noiseLevel(0, 0, 5).intake, noiseLevel(0, 0, 1).intake);
+}
+
+TEST(SynthesizerTests, KnocksSoundUnlikeEachOther) {
+    // The clatter of a diesel was one sound, repeated: two equal knocks were alike to the last bit, whichever cylinder's.
+    const auto likeness = [](int firstPlace, int secondPlace, float knock) {
+        EngineNoise noise;
+        constexpr int Length = 8820;
+        std::vector<double> x;
+        for (int i = 0; i < 2 * Length; ++i) {
+            EngineNoiseInput input;
+            if (i % Length < 40) input.knock[(i < Length) ? firstPlace : secondPlace] = knock;
+            x.push_back(noise.render(input).block);
+        }
+        double ab = 0, aa = 0, bb = 0;
+        for (int i = 0; i < 1500; ++i) {
+            ab += x[i] * x[i + Length];
+            aa += x[i] * x[i];
+            bb += x[i + Length] * x[i + Length];
+        }
+        return std::fabs(ab) / std::sqrt(aa * bb);
+    };
+    EXPECT_LT(likeness(0, 0, 40.0f), 0.98);  // the same cylinder: its turbulence differs
+    EXPECT_GT(likeness(0, 0, 40.0f), 0.3);   // but it is the same cylinder
+    EXPECT_LT(likeness(0, 1, 40.0f), likeness(0, 0, 40.0f));
+    EXPECT_GT(likeness(0, 0, 1.0f), 0.98);   // a petrol engine's burn is smooth
+}
+
+TEST(SynthesizerTests, EngineNoiseHasItsOwnVolumes) {
+    // With a silent exhaust, the engine is heard by its noise, and not at all with its volumes at zero.
+    for (const float volume : { 0.0f, 1.0f }) {
+        Synthesizer::Parameters params = standardParameters(1);
+        params.initialAudioParameters.blockVolume = volume;
+        params.initialAudioParameters.intakeVolume = volume;
+        Synthesizer synth;
+        synth.initialize(params);
+        setIdentityImpulseResponses(synth, 1);
+        for (int i = 0; i < 3000; ++i) {
+            const double exhaust = 0;
+            EngineNoiseInput noise;
+            noise.knock[0] = (i % 200 < 5) ? 50.0f : 0.0f;
+            noise.airFlow = 5.0f;
+            synth.writeInput(&exhaust, nullptr, &noise);
+        }
+        const double level = rms(renderAll(synth));
+        if (volume == 0) EXPECT_EQ(level, 0.0);
+        else EXPECT_GT(level, 50.0);
+        synth.destroy();
+    }
 }

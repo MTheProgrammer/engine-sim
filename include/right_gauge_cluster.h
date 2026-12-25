@@ -11,6 +11,7 @@
 #include "throttle_display.h"
 #include "afr_cluster.h"
 #include "fuel_cluster.h"
+#include "turbo_cluster.h"
 
 class RightGaugeCluster : public UiElement {
     public:
@@ -25,6 +26,14 @@ class RightGaugeCluster : public UiElement {
 
         void setEngine(Engine *engine);
         void setUnits();
+
+    private:
+        // With a turbocharger the manifold gauge is a boost gauge: gauge pressure, vacuum and boost, on a scale
+        // that reaches past the wastegate's set point.
+        void setBoostGauge(double maxBoost);
+        double getMaxBoost() const;
+
+    public:
         double getManifoldPressureWithUnits(double ambientPressure);
 
         Simulator *m_simulator;
@@ -50,9 +59,12 @@ class RightGaugeCluster : public UiElement {
         ThrottleDisplay *m_throttleDisplay;
         AfrCluster *m_afrCluster;
         FiringOrderDisplay *m_combusionChamberStatus;
+        TurboCluster *m_turboCluster;
         std::string m_speedUnits;
         std::string m_pressureUnits;
         bool m_isAbsolute;
+        bool m_isBoostGauge = false;
+        std::string m_boostUnits;
 };
 
 #endif /* ATG_ENGINE_SIM_GAUGE_CLUSTER_H */

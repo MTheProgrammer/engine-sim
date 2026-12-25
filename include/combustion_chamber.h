@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_COMBUSTION_CHAMBER_H
 #define ATG_ENGINE_SIM_COMBUSTION_CHAMBER_H
 
+#include <vector>
 #include "scs.h"
 
 #include "piston.h"
@@ -8,14 +9,15 @@
 #include "cylinder_head.h"
 #include "units.h"
 #include "fuel.h"
+#include "random.h"
 
 class Engine;
 class CombustionChamber : public atg_scs::ForceGenerator {
     public:
         struct Parameters {
-            Piston *Piston;
+            ::Piston *Piston;
             CylinderHead *Head;
-            Fuel *Fuel;
+            ::Fuel *Fuel;
             Function *MeanPistonSpeedToTurbulence;
 
             double StartingPressure;
@@ -43,11 +45,22 @@ class CombustionChamber : public atg_scs::ForceGenerator {
             bool ignited = false;
             double injectionRemaining = 0;  // kg still to inject
             double injectionRate = 0;       // kg/s
-            double delayIntegral = 0;       // Livengood-Wu: ignition at 1
+            double delayIntegral = 0;       // Livengood-Wu: ignition at about 1
             double injected_n = 0;          // mol injected
             double burned_n = 0;            // mol burned
             double premixed_n = 0;          // mol left for the premixed burn
+            double burnTime = 0;            // since ignition
+            double ignitionThreshold = 1;   // of the delay integral: varies from cycle to cycle, as ...
+            double premixedShare = 1;       // ... does the size of the premixed burn
             double trapped_o2_n = 0;        // mol O2 in the cylinder when the injection started
+        };
+
+        // Unburnt fuel lighting in the header: a pocket of it at a time, by the heat of the pipe.
+        struct Afterburn {
+            double wallTemperature = units::celcius(25.0);
+            bool active = false;
+            double fuel_n = 0;  // mol still to burn of the pocket
+            double time = 0;    // since it lit
         };
 
         struct FrictionModelParams {
@@ -64,6 +77,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         void initialize(const Parameters &params);
         void destroy();
         void setEngine(Engine *engine) { m_engine = engine; }
+        void setRandomSeed(uint32_t seed) { m_random.setSeed(seed); }  // the burn's cycle-to-cycle variation
         virtual void apply(atg_scs::SystemState *system);
 
         CylinderHead *getCylinderHead() const { return m_head; }
@@ -102,6 +116,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         GasSystem m_exhaustRunnerAndPrimary;
         FlameEvent m_flameEvent;
         DieselEvent m_dieselEvent;
+        Afterburn m_afterburn;
         bool m_lit;
 
         FrictionModelParams m_frictionModel;
@@ -114,6 +129,9 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         void updateCycleStates();
         void updateDieselEvent(double dt);
         double burnFuel(double n_fuel);
+        double burnFuel(GasSystem *system, double n_fuel);
+        double freshCharge() const;
+        void updateAfterburn(double dt);
 
         double m_lastInjectionMass;
         double m_totalInjectedMass;
@@ -133,12 +151,14 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         double m_exhaustFlow;
 
         double m_crankcasePressure;
+        double m_largestVolume;  // the cylinder's, at the bottom of the stroke
 
-        double *m_pressure;
-        double *m_pistonSpeed;
+        std::vector<double> m_pressure;
+        std::vector<double> m_pistonSpeed;
         static constexpr int StateSamples = 256;
 
         bool m_litLastFrame;
+        Random m_random;
 
         Piston *m_piston;
         CylinderHead *m_head;

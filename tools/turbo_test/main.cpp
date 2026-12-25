@@ -4,6 +4,7 @@
 
 #include "../../include/turbo_sound.h"
 #include "../../include/turbocharger.h"
+#include "../common/wav.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,15 +47,13 @@ void feed(Turbocharger &t, double rpm, double opening) {
 }
 
 // Runs `seconds` at a fixed rpm and opening; returns the controls of every step.
-std::vector<std::vector<double>> run(Turbocharger &t, double seconds, double rpm, double opening) {
-    std::vector<std::vector<double>> out;
+std::vector<TurboControls> run(Turbocharger &t, double seconds, double rpm, double opening) {
+    std::vector<TurboControls> out;
     const int steps = static_cast<int>(seconds / kStep);
     for (int i = 0; i < steps; ++i) {
         feed(t, rpm, opening);
         t.process(kStep, opening);
-        std::vector<double> c(Turbocharger::ControlCount);
-        t.getControls(c.data());
-        out.push_back(c);
+        out.push_back(t.getControls());
     }
     return out;
 }
@@ -65,22 +64,6 @@ Turbocharger::Parameters defaults() {
     p.spoolTime = 0.8;
     p.maxBoost = units::pressure(0.8, units::bar);
     return p;
-}
-
-bool writeWav(const std::string &path, const std::vector<float> &s) {
-    std::ofstream f(path, std::ios::binary);
-    if (!f) return false;
-    auto w32 = [&](uint32_t v) { f.write(reinterpret_cast<const char *>(&v), 4); };
-    auto w16 = [&](uint16_t v) { f.write(reinterpret_cast<const char *>(&v), 2); };
-    const auto bytes = static_cast<uint32_t>(s.size() * 2);
-    f.write("RIFF", 4); w32(36 + bytes); f.write("WAVE", 4);
-    f.write("fmt ", 4); w32(16); w16(1); w16(1); w32(44100); w32(88200); w16(2); w16(16);
-    f.write("data", 4); w32(bytes);
-    for (float x : s) {
-        const auto v = static_cast<int16_t>(std::lround(std::clamp(x, -1.0f, 1.0f) * 32000.0f));
-        f.write(reinterpret_cast<const char *>(&v), 2);
-    }
-    return static_cast<bool>(f);
 }
 
 // A pull, a lift (blow-off or surge), a second pull and a coast; controls resampled to 44.1 kHz and rendered.
@@ -97,8 +80,6 @@ bool renderDemo(bool blowOffValve, const std::string &path, size_t *allocations,
                             {3.0, 3500, 5500, 1.0}, {2.0, 4000, 2000, 0.0}};
     std::vector<float> audio;
     audio.reserve(static_cast<size_t>(13.0 * 44100));
-    float controls[Turbocharger::ControlCount];
-    double c[Turbocharger::ControlCount];
     double audioClock = 0;
     *allocations = 0;
     *peak = 0;
@@ -109,8 +90,7 @@ bool renderDemo(bool blowOffValve, const std::string &path, size_t *allocations,
             const double rpm = ph.rpm0 + (ph.rpm1 - ph.rpm0) * i / steps;
             feed(t, rpm, ph.opening);
             t.process(kStep, ph.opening);
-            t.getControls(c);
-            for (int k = 0; k < Turbocharger::ControlCount; ++k) controls[k] = static_cast<float>(c[k]);
+            const TurboControls controls = t.getControls();
             audioClock += kStep * 44100.0;
             const size_t before = g_allocations;
             while (audioClock >= 1.0) {
@@ -123,7 +103,7 @@ bool renderDemo(bool blowOffValve, const std::string &path, size_t *allocations,
             *allocations += g_allocations - before;
         }
     }
-    return writeWav(path, audio);
+    return wav::write(path, audio, 44100);
 }
 
 }  // namespace
@@ -140,11 +120,11 @@ int main(int argc, char **argv) {
         run(t, 1.0, 2500, 0.1);
         const double light = t.getShaftFraction();
         const auto pull = run(t, 4.0, 4500, 1.0);
-        const double after100ms = pull[1000][Turbocharger::ShaftSpeed];
+        const double after100ms = static_cast<double>(pull[1000].shaftSpeed);
         const double final = t.getShaftFraction();
         bool monotonic = true;
         for (size_t i = 1; i < pull.size(); ++i) {
-            monotonic = monotonic && pull[i][Turbocharger::ShaftSpeed] >= pull[i - 1][Turbocharger::ShaftSpeed] - 1e-9;
+            monotonic = monotonic && pull[i].shaftSpeed >= pull[i - 1].shaftSpeed - 1e-6f;
         }
         std::printf("  shaft: light load %.2f, 0.1 s into a full-load pull %.2f, after 4 s %.2f\n", light,
             after100ms, final);
@@ -178,8 +158,8 @@ int main(int argc, char **argv) {
         const auto lift = run(t, 0.5, 6000, 0.0);
         double blowOff = 0, flutter = 0;
         for (const auto &c : lift) {
-            blowOff = std::max(blowOff, c[Turbocharger::BlowOff]);
-            flutter = std::max(flutter, c[Turbocharger::Flutter]);
+            blowOff = std::max(blowOff, static_cast<double>(c.blowOff));
+            flutter = std::max(flutter, static_cast<double>(c.flutter));
         }
         std::printf("  lift from full boost: blow-off %.2f, flutter %.2f\n", blowOff, flutter);
         check(blowOff > 0.5 && flutter == 0, "the blow-off valve fires on a lift under boost");
@@ -190,7 +170,7 @@ int main(int argc, char **argv) {
         const double lightBoost = light.getBoost() / units::pressure(1.0, units::bar);
         const auto liftLight = run(light, 0.5, 1500, 0.0);
         double blowOffLight = 0;
-        for (const auto &c : liftLight) blowOffLight = std::max(blowOffLight, c[Turbocharger::BlowOff]);
+        for (const auto &c : liftLight) blowOffLight = std::max(blowOffLight, static_cast<double>(c.blowOff));
         std::printf("  lift at light load (%.2f bar before the lift): blow-off %.2f\n", lightBoost, blowOffLight);
         check(blowOffLight == 0, "no blow-off without boost to vent");
 
@@ -202,8 +182,8 @@ int main(int argc, char **argv) {
         const auto surgeLift = run(surge, 0.5, 6000, 0.0);
         double surgeFlutter = 0, surgeBlowOff = 0;
         for (const auto &c : surgeLift) {
-            surgeFlutter = std::max(surgeFlutter, c[Turbocharger::Flutter]);
-            surgeBlowOff = std::max(surgeBlowOff, c[Turbocharger::BlowOff]);
+            surgeFlutter = std::max(surgeFlutter, static_cast<double>(c.flutter));
+            surgeBlowOff = std::max(surgeBlowOff, static_cast<double>(c.blowOff));
         }
         std::printf("  lift without a blow-off valve: flutter %.2f, blow-off %.2f\n", surgeFlutter, surgeBlowOff);
         check(surgeFlutter > 0.5 && surgeBlowOff == 0, "without a blow-off valve the compressor surges instead");

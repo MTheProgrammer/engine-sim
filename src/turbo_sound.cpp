@@ -1,7 +1,5 @@
 #include "../include/turbo_sound.h"
 
-#include "../include/turbocharger.h"
-
 #include <algorithm>
 #include <cmath>
 
@@ -47,7 +45,7 @@ void TurboSound::Biquad::lowPass(float frequency, float q, float sampleRate) {
 }
 
 TurboSound::TurboSound() {
-    m_whineFrequency = 7000.0f;
+    m_whineFrequency = static_cast<float>(DefaultWhineFrequency);
     m_sampleRate = 44100.0f;
     m_noiseState = 1;
     m_whinePhase = m_flutterPhase = 0;
@@ -78,8 +76,8 @@ float TurboSound::noise() {
     return static_cast<float>(m_noiseState) * (2.0f / 4294967295.0f) - 1.0f;
 }
 
-float TurboSound::render(const float *c) {
-    const float shaft = std::clamp(c[Turbocharger::ShaftSpeed], 0.0f, 1.2f);
+float TurboSound::render(const TurboControls &c) {
+    const float shaft = std::clamp(c.shaftSpeed, 0.0f, 1.2f);
 
     // Whine: the compressor's tone and its octave, with a slow wander in level as the flow is never quite steady.
     m_whineWobble = m_wobble.f(noise());
@@ -88,7 +86,7 @@ float TurboSound::render(const float *c) {
     m_whinePhase -= std::floor(m_whinePhase);
     const float phase = static_cast<float>(kTwoPi * m_whinePhase);
     const float whine = (std::sin(phase) + 0.3f * std::sin(2.0f * phase))
-        * (1.0f + 8.0f * m_whineWobble) * 0.2f * std::max(c[Turbocharger::Whine], 0.0f);
+        * (1.0f + 8.0f * m_whineWobble) * 0.2f * std::max(c.whine, 0.0f);
 
     // Whoosh: inlet turbulence, its band rising with shaft speed (retuned every 32 samples).
     if (--m_retune <= 0) {
@@ -96,20 +94,20 @@ float TurboSound::render(const float *c) {
         m_retune = 32;
     }
     const float n = noise();
-    const float whoosh = m_whoosh.f(n) * 0.5f * std::max(c[Turbocharger::Whoosh], 0.0f);
+    const float whoosh = m_whoosh.f(n) * 0.5f * std::max(c.whoosh, 0.0f);
 
     // Blow-off: a band of hiss as the charge vents.
-    const float blowOff = m_blowOffHigh.f(m_blowOff.f(n)) * 0.9f * std::max(c[Turbocharger::BlowOff], 0.0f);
+    const float blowOff = m_blowOffHigh.f(m_blowOff.f(n)) * 0.9f * std::max(c.blowOff, 0.0f);
 
     // Flutter: the compressor surging, noise chopped at the surge rate.
-    m_flutterPhase += static_cast<double>(std::max(c[Turbocharger::FlutterRate], 1.0f))
+    m_flutterPhase += static_cast<double>(std::max(c.flutterRate, 1.0f))
         / static_cast<double>(m_sampleRate);
     m_flutterPhase -= std::floor(m_flutterPhase);
     const float pulse = std::max(0.0f, std::sin(static_cast<float>(kTwoPi * m_flutterPhase)));
-    const float flutter = m_flutter.f(n) * pulse * pulse * pulse * 1.5f * std::max(c[Turbocharger::Flutter], 0.0f);
+    const float flutter = m_flutter.f(n) * pulse * pulse * pulse * 1.5f * std::max(c.flutter, 0.0f);
 
     // Wastegate: high hiss while it bypasses exhaust.
-    const float wastegate = m_wastegate.f(n) * 0.4f * std::max(c[Turbocharger::Wastegate], 0.0f);
+    const float wastegate = m_wastegate.f(n) * 0.4f * std::max(c.wastegate, 0.0f);
 
     return whine + whoosh + blowOff + flutter + wastegate;
 }

@@ -1,5 +1,6 @@
 #include "../include/engine_sim_application.h"
 
+#include "../include/piston_engine_simulator.h"
 #include "../include/piston_object.h"
 #include "../include/connecting_rod_object.h"
 #include "../include/constants.h"
@@ -15,10 +16,21 @@
 #include "../include/utilities.h"
 
 #include "../scripting/include/compiler.h"
+#include "../tools/common/wav.h"
+
+#include <iterator>
+#include <algorithm>
+#include <delta-studio/include/yds_sdl_window_system.h>
+#include <SDL.h>
 
 #include <chrono>
 #include <stdlib.h>
 #include <sstream>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <vector>
 
 #if ATG_ENGINE_SIM_DISCORD_ENABLED
 #include "../discord/Discord.h"
@@ -88,21 +100,65 @@ EngineSimApplication::~EngineSimApplication() {
     /* void */
 }
 
-void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI api) {
+// The folder that holds assets/, es/ and delta-studio's shaders and fonts: the executable's folder or one above it
+// (an installed or packaged build), else the source tree this build was made from (a development build).
+static std::string findDataRoot(const dbasic::Path &modulePath) {
+    dbasic::Path folder = modulePath;
+    for (int i = 0; i < 6; ++i) {
+        if (folder.Append("assets").Append("main.mr").Exists() && folder.Append("es").Exists()) {
+            return folder.ToString();
+        }
+
+        dbasic::Path parent;
+        folder.GetParentPath(&parent);
+        if (parent.ToString().empty() || parent == folder) break;
+        folder = parent;
+    }
+
+#ifdef ENGINE_SIM_SOURCE_DIR
+    return ENGINE_SIM_SOURCE_DIR;
+#else
+    return "..";
+#endif
+}
+
+bool EngineSimApplication::initialize(const Options &options) {
+    m_options = options;
+    m_frame = 0;
+
     dbasic::Path modulePath = dbasic::GetModulePath();
     dbasic::Path confPath = modulePath.Append("delta.conf");
 
-    std::string enginePath = "../dependencies/submodules/delta-studio/engines/basic";
-    m_assetPath = "../assets";
+    std::string enginePath;
     if (confPath.Exists()) {
+        // delta.conf beside the executable: the engine's folder, then the assets folder, relative to it.
         std::fstream confFile(confPath.ToString(), std::ios::in);
 
         std::getline(confFile, enginePath);
         std::getline(confFile, m_assetPath);
         enginePath = modulePath.Append(enginePath).ToString();
         m_assetPath = modulePath.Append(m_assetPath).ToString();
+        m_scriptLibraryPath = dbasic::Path(m_assetPath).Append("../es").ToString();
 
         confFile.close();
+    }
+    else {
+        const dbasic::Path root = findDataRoot(modulePath);
+        enginePath = root.Append("dependencies/delta-studio/engines/basic").ToString();
+        m_assetPath = root.Append("assets").ToString();
+        m_scriptLibraryPath = root.Append("es").ToString();
+    }
+
+    if (!dbasic::Path(enginePath).Append("shaders").Exists() || !dbasic::Path(m_assetPath).Exists()) {
+        m_startupError = "the application's files were not found (looked for " + enginePath + "/shaders and "
+            + m_assetPath + ")";
+        return false;
+    }
+
+    ysSdlWindow::SetCreateHidden(options.hidden);
+    if (options.hidden) {
+        // A hidden run (a test) is silent too, unless the environment names an audio driver.
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 0);
     }
 
     m_engine.GetConsole()->SetDefaultFontDirectory(enginePath + "/fonts/");
@@ -110,9 +166,9 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
     const std::string shaderPath = enginePath + "/shaders/";
     const std::string winTitle = "Engine Sim | AngeTheGreat | v" + s_buildVersion;
     dbasic::DeltaEngine::GameEngineSettings settings;
-    settings.API = api;
+    settings.API = ysContextObject::DeviceAPI::OpenGL4_0;
     settings.DepthBuffer = false;
-    settings.Instance = instance;
+    settings.Instance = nullptr;
     settings.ShaderDirectory = shaderPath.c_str();
     settings.WindowTitle = winTitle.c_str();
     settings.WindowPositionX = 0;
@@ -121,7 +177,15 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
     settings.WindowWidth = 1920;
     settings.WindowHeight = 1080;
 
-    m_engine.CreateGameWindow(settings);
+    const ysError windowError = m_engine.CreateGameWindow(settings);
+    if (windowError != ysError::None) {
+        m_startupError = "could not create the window and its OpenGL 4.1 context (delta-studio error "
+            + std::to_string(static_cast<int>(windowError)) + ")";
+        return false;
+    }
+
+    // A display that sleeps would never let a frame of a hidden run end: paced by the clock instead (run()).
+    if (options.hidden) SDL_GL_SetSwapInterval(0);
 
     m_engine.GetDevice()->CreateSubRenderTarget(
         &m_mainRenderTarget,
@@ -153,6 +217,7 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
     m_geometryGenerator.initialize(100000, 200000);
 
     initialize();
+    return true;
 }
 
 void EngineSimApplication::initialize() {
@@ -407,11 +472,32 @@ void EngineSimApplication::run() {
 
         renderScene();
 
+        // --screenshot: the last frame, as it is drawn.
+        const bool lastFrame = m_options.frames > 0 && m_frame + 1 >= m_options.frames;
+        std::vector<uint8_t> capture;
+        if (lastFrame && !m_options.screenshot.empty() && m_screenWidth > 0 && m_screenHeight > 0) {
+            capture.resize(static_cast<size_t>(m_screenWidth) * m_screenHeight * 3);
+            m_engine.CaptureNextFrame(capture.data());
+        }
+
         m_engine.EndFrame();
+        if (m_options.hidden) SDL_Delay(16);
+
+        if (!capture.empty()) {
+            SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormatFrom(
+                capture.data(), m_screenWidth, m_screenHeight, 24, m_screenWidth * 3, SDL_PIXELFORMAT_RGB24);
+            if (surface != nullptr) {
+                SDL_SaveBMP(surface, m_options.screenshot.c_str());
+                SDL_FreeSurface(surface);
+            }
+        }
 
         if (isRecording()) {
             recordFrame();
         }
+
+        ++m_frame;
+        if (lastFrame) break;
     }
 
     if (isRecording()) {
@@ -465,14 +551,22 @@ void EngineSimApplication::loadEngine(
     m_vehicle = vehicle;
     m_transmission = transmission;
 
-    m_simulator = engine->createSimulator(vehicle, transmission);
-
     if (engine == nullptr || vehicle == nullptr || transmission == nullptr) {
+        // The script gave no engine (it did not compile, say): a simulator with nothing loaded, so that the
+        // window stays up and the script can be corrected and loaded again with Enter.
+        PistonEngineSimulator *empty = new PistonEngineSimulator;
+        Simulator::Parameters simulatorParams;
+        simulatorParams.systemType = Simulator::SystemType::NsvOptimized;
+        empty->initialize(simulatorParams);
+        m_simulator = empty;
+
         m_iceEngine = nullptr;
         m_viewParameters.Layer1 = 0;
 
         return;
     }
+
+    m_simulator = engine->createSimulator(vehicle, transmission);
 
     createObjects(engine);
 
@@ -490,20 +584,15 @@ void EngineSimApplication::loadEngine(
     for (int i = 0; i < engine->getExhaustSystemCount(); ++i) {
         ImpulseResponse *response = engine->getExhaustSystem(i)->getImpulseResponse();
 
-        ysWindowsAudioWaveFile waveFile;
-        waveFile.OpenFile(response->getFilename().c_str());
-        waveFile.InitializeInternalBuffer(waveFile.GetSampleCount());
-        waveFile.FillBuffer(0);
-        waveFile.CloseFile();
+        std::vector<int16_t> samples;
+        if (!wav::read(response->getFilename(), &samples)) continue;
 
         m_simulator->synthesizer().initializeImpulseResponse(
-            reinterpret_cast<const int16_t *>(waveFile.GetBuffer()),
-            waveFile.GetSampleCount(),
+            samples.data(),
+            static_cast<unsigned int>(samples.size()),
             response->getVolume(),
             i
         );
-
-        waveFile.DestroyInternalBuffer();
     }
 
     m_simulator->startAudioRenderingThread();
@@ -623,7 +712,43 @@ void EngineSimApplication::loadScript() {
 #ifdef ATG_ENGINE_SIM_PIRANHA_ENABLED
     es_script::Compiler compiler;
     compiler.initialize();
-    const bool compiled = compiler.compile("../assets/main.mr");
+    compiler.addSearchPath(m_scriptLibraryPath + "/");
+    compiler.addSearchPath(m_assetPath + "/");
+    namespace fs = std::filesystem;
+    std::string script = m_assetPath + "/main.mr";
+    // Names of this process's own: two applications started together must not load each other's script.
+    static const std::string unique = std::to_string(std::random_device()());
+    const fs::path errorLog = fs::temp_directory_path() / ("engine_sim_error_log_" + unique + ".log");
+    const fs::path wrapper = fs::temp_directory_path() / ("engine_sim_main_" + unique + ".mr");
+    compiler.setErrorLogPath(errorLog.string());
+    if (!m_options.script.empty()) {
+        // An engine script from the command line defines a main node but does not run it (assets/main.mr does that
+        // for the engine it imports): a main script is written that imports it, as engine_render does.
+        std::error_code ec;
+        fs::path engineScript = fs::absolute(m_options.script, ec);
+        if (!fs::exists(engineScript, ec)) {
+            // Not found from the current folder: the engines that come with the application are under assets.
+            const fs::path bundled = fs::path(m_assetPath) / m_options.script;
+            if (fs::exists(bundled, ec)) engineScript = bundled;
+            else std::fprintf(stderr, "engine-sim-app: no such script: %s\n", m_options.script.c_str());
+        }
+        std::ofstream file(wrapper);
+        file << "import \"engine_sim.mr\"\nimport \"themes/default.mr\"\nimport \""
+            << engineScript.generic_string() << "\"\n\nuse_default_theme()\nmain()\n";
+        script = wrapper.string();
+    }
+
+    const bool compiled = compiler.compile(script.c_str());
+    std::error_code removeError;
+    fs::remove(wrapper, removeError);
+    if (compiled) fs::remove(errorLog, removeError);
+    if (!compiled) {
+        // What the compiler objected to, where a person starting the application from a terminal sees it.
+        std::ifstream log(errorLog);
+        std::fprintf(stderr, "engine-sim-app: %s did not compile (%s):\n", script.c_str(), errorLog.string().c_str());
+        for (std::string line; std::getline(log, line);) std::fprintf(stderr, "  %s\n", line.c_str());
+    }
+
     if (compiled) {
         const es_script::Compiler::Output output = compiler.execute();
         configure(output.applicationSettings);
@@ -680,70 +805,48 @@ void EngineSimApplication::processEngineInput() {
     m_lastMouseWheel = mouseWheel;
 
     bool fineControlInUse = false;
-    if (m_engine.IsKeyDown(ysKey::Code::Z)) {
-        const double rate = fineControlMode
-            ? 0.001
-            : 0.01;
+    using Audio = Synthesizer::AudioParameters;
+    const struct {
+        ysKey::Code key;
+        float Audio::*parameter;
+        double rate, fineRate, max;
+        const char *message;
+    } audioKeys[] = {
+        { ysKey::Code::Z, &Audio::volume, 0.01, 0.001, 1.0, "[Z] - Set volume to " },
+        { ysKey::Code::X, &Audio::convolution, 0.01, 0.001, 1.0, "[X] - Set convolution level to " },
+        { ysKey::Code::C, &Audio::dF_F_mix, 0.001, 0.00001, 1.0, "[C] - Set high freq. gain to " },
+        { ysKey::Code::V, &Audio::airNoise, 0.01, 0.001, 1.0, "[V] - Set low freq. noise to " },
+        { ysKey::Code::B, &Audio::inputSampleNoise, 0.01, 0.001, 1.0, "[B] - Set high freq. noise to " },
+        { ysKey::Code::J, &Audio::blockVolume, 0.01, 0.001, 4.0, "[J] - Set combustion noise to " },
+        { ysKey::Code::K, &Audio::intakeVolume, 0.01, 0.001, 4.0, "[K] - Set intake volume to " },
+        { ysKey::Code::I, &Audio::pipeVolume, 0.01, 0.001, 4.0, "[I] - Set exhaust pipe waves to " },
+        { ysKey::Code::L, &Audio::leveling, 0.01, 0.001, 1.0, "[L] - Set leveling to " },
+        { ysKey::Code::O, &Audio::turboMuffling, 0.01, 0.001, 1.0, "[O] - Set turbo muffling to " },
+    };
+    const auto audioKey = std::find_if(std::begin(audioKeys), std::end(audioKeys),
+        [this](const auto &k) { return m_engine.IsKeyDown(k.key); });
+    if (audioKey != std::end(audioKeys)) {
+        const double rate = fineControlMode ? audioKey->fineRate : audioKey->rate;
 
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.volume = clamp(audioParams.volume + mouseWheelDelta * rate * dt);
+        Audio audioParams = m_simulator->synthesizer().getAudioParameters();
+        float &value = audioParams.*(audioKey->parameter);
+        value = static_cast<float>(clamp(value + mouseWheelDelta * rate * dt, 0.0, audioKey->max));
 
         m_simulator->synthesizer().setAudioParameters(audioParams);
         fineControlInUse = true;
 
-        m_infoCluster->setLogMessage("[Z] - Set volume to " + std::to_string(audioParams.volume));
+        m_infoCluster->setLogMessage(audioKey->message + std::to_string(value));
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::X)) {
-        const double rate = fineControlMode
-            ? 0.001
-            : 0.01;
-
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.convolution = clamp(audioParams.convolution + mouseWheelDelta * rate * dt);
-
-        m_simulator->synthesizer().setAudioParameters(audioParams);
+    else if (m_engine.IsKeyDown(ysKey::Code::P) && m_iceEngine->getExhaustSystemCount() > 0) {
+        const double rate = fineControlMode ? 0.001 : 0.01;
+        const double afterburn = clamp(
+            m_iceEngine->getExhaustSystem(0)->getAfterburn() + mouseWheelDelta * rate * dt, 0.0, 10.0);
+        for (int i = 0; i < m_iceEngine->getExhaustSystemCount(); ++i) {
+            m_iceEngine->getExhaustSystem(i)->setAfterburn(afterburn);
+        }
         fineControlInUse = true;
 
-        m_infoCluster->setLogMessage("[X] - Set convolution level to " + std::to_string(audioParams.convolution));
-    }
-    else if (m_engine.IsKeyDown(ysKey::Code::C)) {
-        const double rate = fineControlMode
-            ? 0.00001
-            : 0.001;
-
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.dF_F_mix = clamp(audioParams.dF_F_mix + mouseWheelDelta * rate * dt);
-
-        m_simulator->synthesizer().setAudioParameters(audioParams);
-        fineControlInUse = true;
-
-        m_infoCluster->setLogMessage("[C] - Set high freq. gain to " + std::to_string(audioParams.dF_F_mix));
-    }
-    else if (m_engine.IsKeyDown(ysKey::Code::V)) {
-        const double rate = fineControlMode
-            ? 0.001
-            : 0.01;
-
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.airNoise = clamp(audioParams.airNoise + mouseWheelDelta * rate * dt);
-
-        m_simulator->synthesizer().setAudioParameters(audioParams);
-        fineControlInUse = true;
-
-        m_infoCluster->setLogMessage("[V] - Set low freq. noise to " + std::to_string(audioParams.airNoise));
-    }
-    else if (m_engine.IsKeyDown(ysKey::Code::B)) {
-        const double rate = fineControlMode
-            ? 0.001
-            : 0.01;
-
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.inputSampleNoise = clamp(audioParams.inputSampleNoise + mouseWheelDelta * rate * dt);
-
-        m_simulator->synthesizer().setAudioParameters(audioParams);
-        fineControlInUse = true;
-
-        m_infoCluster->setLogMessage("[B] - Set high freq. noise to " + std::to_string(audioParams.inputSampleNoise));
+        m_infoCluster->setLogMessage("[P] - Set overrun crackle to " + std::to_string(afterburn));
     }
     else if (m_engine.IsKeyDown(ysKey::Code::N)) {
         const double rate = fineControlMode
@@ -857,7 +960,13 @@ void EngineSimApplication::processEngineInput() {
     m_simulator->m_dyno.m_rotationSpeed = m_dynoSpeed;
 
     const bool prevStarterEnabled = m_simulator->m_starterMotor.m_enabled;
-    if (m_engine.IsKeyDown(ysKey::Code::S)) {
+    // --start: the starter is held until the engine has caught (for 600 frames at most).
+    const bool autoStart = m_options.start && m_frame < 600 && m_simulator->getEngine()->getRpm() < 550;
+    if (m_options.start && m_frame == 0) {
+        m_simulator->getEngine()->getIgnitionModule()->m_enabled = true;
+    }
+
+    if (m_engine.IsKeyDown(ysKey::Code::S) || autoStart) {
         m_simulator->m_starterMotor.m_enabled = true;
     }
     else {
@@ -876,8 +985,8 @@ void EngineSimApplication::processEngineInput() {
             !m_simulator->getEngine()->getIgnitionModule()->m_enabled;
 
         const std::string msg = m_simulator->getEngine()->getIgnitionModule()->m_enabled
-            ? "IGNITION ENABLED"
-            : "IGNITION DISABLED";
+            ? (m_iceEngine->isCompressionIgnition() ? "INJECTION ENABLED" : "IGNITION ENABLED")
+            : (m_iceEngine->isCompressionIgnition() ? "INJECTION DISABLED" : "IGNITION DISABLED");
         m_infoCluster->setLogMessage(msg);
     }
 

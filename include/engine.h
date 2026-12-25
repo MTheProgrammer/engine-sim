@@ -10,13 +10,16 @@
 #include "cylinder_head.h"
 #include "exhaust_system.h"
 #include "ignition_module.h"
+#include "injection_pump.h"
 #include "intake.h"
 #include "combustion_chamber.h"
 #include "units.h"
 #include "throttle.h"
 #include "turbocharger.h"
 
+#include <memory>
 #include <string>
+#include <vector>
 
 class Simulator;
 class Vehicle;
@@ -46,6 +49,12 @@ class Engine : public Part {
             double initialHighFrequencyGain;
             double initialNoise;
             double initialJitter;
+
+            // Sound beside the exhaust's, and how far the exhaust's level is evened out (Synthesizer).
+            double initialLeveling = 0.75;
+            double initialBlockVolume = 1.0;
+            double initialIntakeVolume = 1.0;
+            double initialPipeVolume = 1.0;
         };
 
     public:
@@ -68,9 +77,22 @@ class Engine : public Part {
         virtual double getIntakeFlowRate() const;
         virtual void update(double dt);
 
+        // Takes ownership of a function its parts refer to (timing curves, port flow, ...): destroyed with the engine.
+        void ownFunction(Function *function) { m_ownedFunctions.push_back(function); }
+
+        // Likewise of any other part a script makes for it (valvetrains, camshafts, impulse responses). Returns it.
+        template <typename T_Part>
+        T_Part *own(T_Part *part) {
+            m_ownedParts.push_back(std::shared_ptr<T_Part>(part));
+            return part;
+        }
+
+        // Seeds the combustion's cycle-to-cycle variation (each cylinder gets its own stream).
+        void setRandomSeed(uint32_t seed);
+
         virtual double getManifoldPressure() const;
         virtual double getIntakeAfr() const;
-        bool isCompressionIgnition() const { return m_ignitionModule.isCompressionIgnition(); }
+        bool isCompressionIgnition() const { return m_hasInjectionPump; }
         virtual double getExhaustO2() const;
         virtual double getRpm() const;
         virtual double getSpeed() const;
@@ -101,6 +123,10 @@ class Engine : public Part {
         Piston *getPiston(int i) const { return &m_pistons[i]; }
         ConnectingRod *getConnectingRod(int i) const { return &m_connectingRods[i]; }
         IgnitionModule *getIgnitionModule() { return &m_ignitionModule; }
+
+        // Makes this a compression-ignition engine (see InjectionPump); nullptr on a spark-ignition engine.
+        void setInjectionPump(const InjectionPump::Parameters &params);
+        InjectionPump *getInjectionPump() { return m_hasInjectionPump ? &m_injectionPump : nullptr; }
         ExhaustSystem *getExhaustSystem(int i) const { return &m_exhaustSystems[i]; }
         Intake *getIntake(int i) const { return &m_intakes[i]; }
         Turbocharger *getTurbocharger(int i) const { return &m_turbochargers[i]; }
@@ -111,22 +137,30 @@ class Engine : public Part {
         double getInitialHighFrequencyGain() const { return m_initialHighFrequencyGain; }
         double getInitialNoise() const { return m_initialNoise; }
         double getInitialJitter() const { return m_initialJitter; }
+        double getInitialLeveling() const { return m_initialLeveling; }
+        double getInitialBlockVolume() const { return m_initialBlockVolume; }
+        double getInitialIntakeVolume() const { return m_initialIntakeVolume; }
+        double getInitialPipeVolume() const { return m_initialPipeVolume; }
 
         virtual Simulator *createSimulator(Vehicle *vehicle, Transmission *transmission);
 
     protected:
         std::string m_name;
 
-        Crankshaft *m_crankshafts;
+        // The parts. They are sized once, in initialize(), and never resized: the parts point at each other.
+
+        // mutable: the getters are const and hand out the parts themselves, as they did when these were pointers.
+
+        mutable std::vector<Crankshaft> m_crankshafts;
         int m_crankshaftCount;
 
-        CylinderBank *m_cylinderBanks;
-        CylinderHead *m_heads;
+        mutable std::vector<CylinderBank> m_cylinderBanks;
+        mutable std::vector<CylinderHead> m_heads;
         int m_cylinderBankCount;
 
-        Piston *m_pistons;
-        ConnectingRod *m_connectingRods;
-        CombustionChamber *m_combustionChambers;
+        mutable std::vector<Piston> m_pistons;
+        mutable std::vector<ConnectingRod> m_connectingRods;
+        mutable std::vector<CombustionChamber> m_combustionChambers;
         int m_cylinderCount;
 
         double m_starterTorque;
@@ -140,20 +174,28 @@ class Engine : public Part {
         double m_initialHighFrequencyGain;
         double m_initialNoise;
         double m_initialJitter;
+        double m_initialLeveling;
+        double m_initialBlockVolume;
+        double m_initialIntakeVolume;
+        double m_initialPipeVolume;
 
-        ExhaustSystem *m_exhaustSystems;
+        mutable std::vector<ExhaustSystem> m_exhaustSystems;
         int m_exhaustSystemCount;
 
-        Intake *m_intakes;
+        mutable std::vector<Intake> m_intakes;
         int m_intakeCount;
 
-        Turbocharger *m_turbochargers;
+        mutable std::vector<Turbocharger> m_turbochargers;
         int m_turbochargerCount;
 
         IgnitionModule m_ignitionModule;
+        InjectionPump m_injectionPump;
+        bool m_hasInjectionPump;
         Fuel m_fuel;
 
         Throttle *m_throttle;
+        std::vector<Function *> m_ownedFunctions;
+        std::vector<std::shared_ptr<void>> m_ownedParts;  // each deleted as what it was made
 
         double m_throttleValue;
         double m_displacement;

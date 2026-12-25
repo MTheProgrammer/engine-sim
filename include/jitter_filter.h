@@ -7,6 +7,7 @@
 #include "utilities.h"
 
 #include <random>
+#include <vector>
 
 class JitterFilter : public Filter {
 public:
@@ -55,7 +56,7 @@ protected:
     float m_jitterScale;
     int m_maxJitter;
     int m_offset;
-    float *m_history;
+    std::vector<float> m_history;
 
     std::default_random_engine m_generator;
 };

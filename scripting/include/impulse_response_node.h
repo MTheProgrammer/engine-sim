@@ -32,7 +32,7 @@ namespace es_script {
                     path = parentPath.append(path);
                 }
 
-                ImpulseResponse *impulseResponse = new ImpulseResponse;
+                ImpulseResponse *impulseResponse = context->getEngine()->own(new ImpulseResponse);
                 impulseResponse->initialize(
                     path.toString(),
                     m_volume);

@@ -1,6 +1,6 @@
 #include "../include/compiler.h"
 
-es_script::Compiler::Output *es_script::Compiler::s_output = nullptr;
+thread_local es_script::Compiler::Output *es_script::Compiler::s_executing = nullptr;
 
 es_script::Compiler::Compiler() {
     m_compiler = nullptr;
@@ -11,11 +11,8 @@ es_script::Compiler::~Compiler() {
 }
 
 es_script::Compiler::Output *es_script::Compiler::output() {
-    if (s_output == nullptr) {
-        s_output = new Output;
-    }
-
-    return s_output;
+    assert(s_executing != nullptr);
+    return s_executing;
 }
 
 void es_script::Compiler::initialize() {
@@ -63,13 +60,19 @@ bool es_script::Compiler::compile(const piranha::IrPath &path) {
 }
 
 es_script::Compiler::Output es_script::Compiler::execute() {
+    // Nothing is carried over from an earlier run: a script that sets no engine gives none, not the last one.
+    m_output = Output();
+
+    Output *const outer = s_executing;
+    s_executing = &m_output;
     const bool result = m_program.execute();
+    s_executing = outer;
 
     if (!result) {
         // Todo: Runtime error
     }
 
-    return *output();
+    return m_output;
 }
 
 void es_script::Compiler::destroy() {

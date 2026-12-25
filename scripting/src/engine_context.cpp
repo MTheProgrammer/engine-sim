@@ -94,6 +94,15 @@ Function *es_script::EngineContext::getFunction(FunctionNode *exhaust) const {
     else return nullptr;
 }
 
+std::vector<Function *> es_script::EngineContext::getFunctions() const {
+    std::vector<Function *> functions;
+    for (const auto &entry : m_functions) {
+        functions.push_back(entry.second);
+    }
+
+    return functions;
+}
+
 void es_script::EngineContext::addImpulseResponse(
     ImpulseResponseNode *node,
     ImpulseResponse *impulse)

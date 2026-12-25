@@ -5,27 +5,19 @@
 #include "../include/fuel.h"
 #include "../include/piston_engine_simulator.h"
 
+#include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <assert.h>
 
 Engine::Engine() {
     m_name = "";
 
-    m_crankshafts = nullptr;
-    m_cylinderBanks = nullptr;
-    m_heads = nullptr;
-    m_pistons = nullptr;
-    m_connectingRods = nullptr;
-    m_exhaustSystems = nullptr;
-    m_intakes = nullptr;
-    m_combustionChambers = nullptr;
-
     m_crankshaftCount = 0;
     m_cylinderBankCount = 0;
     m_cylinderCount = 0;
     m_intakeCount = 0;
     m_exhaustSystemCount = 0;
-    m_turbochargers = nullptr;
     m_turbochargerCount = 0;
     m_starterSpeed = 0;
     m_starterTorque = 0;
@@ -36,22 +28,19 @@ Engine::Engine() {
 
     m_throttle = nullptr;
     m_throttleValue = 0.0;
+    m_hasInjectionPump = false;
 
     m_initialSimulationFrequency = 10000.0;
     m_initialHighFrequencyGain = 0.01;
     m_initialJitter = 0.5;
     m_initialNoise = 1.0;
+    m_initialLeveling = 0.75;
+    m_initialBlockVolume = 1.0;
+    m_initialIntakeVolume = 1.0;
+    m_initialPipeVolume = 1.0;
 }
 
 Engine::~Engine() {
-    assert(m_crankshafts == nullptr);
-    assert(m_cylinderBanks == nullptr);
-    assert(m_pistons == nullptr);
-    assert(m_connectingRods == nullptr);
-    assert(m_heads == nullptr);
-    assert(m_exhaustSystems == nullptr);
-    assert(m_intakes == nullptr);
-    assert(m_combustionChambers == nullptr);
 }
 
 void Engine::initialize(const Parameters &params) {
@@ -73,16 +62,20 @@ void Engine::initialize(const Parameters &params) {
     m_initialSimulationFrequency = params.initialSimulationFrequency;
     m_initialJitter = params.initialJitter;
     m_initialNoise = params.initialNoise;
+    m_initialLeveling = params.initialLeveling;
+    m_initialBlockVolume = params.initialBlockVolume;
+    m_initialIntakeVolume = params.initialIntakeVolume;
+    m_initialPipeVolume = params.initialPipeVolume;
 
-    m_crankshafts = new Crankshaft[m_crankshaftCount];
-    m_cylinderBanks = new CylinderBank[m_cylinderBankCount];
-    m_heads = new CylinderHead[m_cylinderBankCount];
-    m_pistons = new Piston[m_cylinderCount];
-    m_connectingRods = new ConnectingRod[m_cylinderCount];
-    m_exhaustSystems = new ExhaustSystem[m_exhaustSystemCount];
-    m_intakes = new Intake[m_intakeCount];
-    m_combustionChambers = new CombustionChamber[m_cylinderCount];
-    m_turbochargers = (m_turbochargerCount > 0) ? new Turbocharger[m_turbochargerCount] : nullptr;
+    m_crankshafts = std::vector<Crankshaft>(m_crankshaftCount);
+    m_cylinderBanks = std::vector<CylinderBank>(m_cylinderBankCount);
+    m_heads = std::vector<CylinderHead>(m_cylinderBankCount);
+    m_pistons = std::vector<Piston>(m_cylinderCount);
+    m_connectingRods = std::vector<ConnectingRod>(m_cylinderCount);
+    m_exhaustSystems = std::vector<ExhaustSystem>(m_exhaustSystemCount);
+    m_intakes = std::vector<Intake>(m_intakeCount);
+    m_combustionChambers = std::vector<CombustionChamber>(m_cylinderCount);
+    m_turbochargers = std::vector<Turbocharger>(m_turbochargerCount);
 
     for (int i = 0; i < m_exhaustSystemCount; ++i) {
         m_exhaustSystems[i].m_index = i;
@@ -94,6 +87,19 @@ void Engine::initialize(const Parameters &params) {
 
     for (int i = 0; i < m_cylinderCount; ++i) {
         m_combustionChambers[i].setEngine(this);
+    }
+
+    setRandomSeed(1);
+}
+
+void Engine::setInjectionPump(const InjectionPump::Parameters &params) {
+    m_injectionPump.initialize(params);
+    m_hasInjectionPump = true;
+}
+
+void Engine::setRandomSeed(uint32_t seed) {
+    for (int i = 0; i < m_cylinderCount; ++i) {
+        m_combustionChambers[i].setRandomSeed(seed * 7919u + static_cast<uint32_t>(i) + 1);
     }
 }
 
@@ -118,26 +124,23 @@ void Engine::destroy() {
 
     m_ignitionModule.destroy();
 
-    if (m_throttle != nullptr) delete m_throttle;
-    if (m_crankshafts != nullptr) delete[] m_crankshafts;
-    if (m_cylinderBanks != nullptr) delete[] m_cylinderBanks;
-    if (m_heads != nullptr) delete[] m_heads;
-    if (m_pistons != nullptr) delete[] m_pistons;
-    if (m_connectingRods != nullptr) delete[] m_connectingRods;
-    if (m_exhaustSystems != nullptr) delete[] m_exhaustSystems;
-    if (m_intakes != nullptr) delete[] m_intakes;
-    if (m_combustionChambers != nullptr) delete[] m_combustionChambers;
-    if (m_turbochargers != nullptr) delete[] m_turbochargers;
+    for (Function *function : m_ownedFunctions) {
+        function->destroy();
+        delete function;
+    }
+    m_ownedFunctions.clear();
+    m_ownedParts.clear();
 
-    m_crankshafts = nullptr;
-    m_cylinderBanks = nullptr;
-    m_pistons = nullptr;
-    m_connectingRods = nullptr;
-    m_heads = nullptr;
-    m_exhaustSystems = nullptr;
-    m_intakes = nullptr;
-    m_combustionChambers = nullptr;
-    m_turbochargers = nullptr;
+    if (m_throttle != nullptr) delete m_throttle;
+    m_crankshafts.clear();
+    m_cylinderBanks.clear();
+    m_heads.clear();
+    m_pistons.clear();
+    m_connectingRods.clear();
+    m_exhaustSystems.clear();
+    m_intakes.clear();
+    m_combustionChambers.clear();
+    m_turbochargers.clear();
     m_turbochargerCount = 0;
     m_throttle = nullptr;
 }
@@ -170,46 +173,55 @@ double Engine::getThrottlePlateAngle() const {
     return (1 - m_intakes[0].getThrottlePlatePosition()) * (constants::pi / 2);
 }
 
-bool placeRod(
+// Where a rod sits at a crank angle, without the rigid-body solver: its big-end journal (p_x, p_y), its body angle
+// theta (as ConnectingRod::m_body.theta: 0 with the rod along +y) and its piston's position s along the bank. False
+// if the rod cannot reach the bore there. A slave rod hangs from a journal on its master rod, placed first.
+static bool placeRod(
     const ConnectingRod &rod,
     const CylinderBank &bank,
-    const Crankshaft &crankshaft,
     double crankshaftAngle,
     double *p_x,
     double *p_y,
     double *theta,
     double *s)
 {
-    double p_x_0, p_y_0, l_x, l_y, theta_0;
+    const int journal = rod.getJournal();  // as the simulator places it (PistonEngineSimulator::placeCylinder)
     if (rod.getMasterRod() != nullptr) {
-        double s;
+        ConnectingRod *master = rod.getMasterRod();
+        double master_x, master_y, master_theta, master_s;
         const bool succeeded = placeRod(
-            *rod.getMasterRod(),
-            *rod.getMasterRod()->getPiston()->getCylinderBank(),
-            *rod.getCrankshaft(),
+            *master,
+            *master->getPiston()->getCylinderBank(),
             crankshaftAngle,
-            &p_x_0,
-            &p_y_0,
-            &theta_0,
-            &s);
+            &master_x,
+            &master_y,
+            &master_theta,
+            &master_s);
 
         if (!succeeded) {
             return false;
         }
 
-        rod.getMasterRod()->getRodJournalPositionLocal(rod.getPiston()->getCylinderIndex(), &l_x, &l_y);
+        // The journal's position in the master rod's frame is relative to the rod's centre; here the master is
+        // known by its big end, so take it relative to that.
+        double l_x, l_y;
+        master->getRodJournalPositionLocal(journal, &l_x, &l_y);
+        l_y -= master->getBigEndLocal();
+
+        const double dx = std::cos(master_theta);
+        const double dy = std::sin(master_theta);
+        *p_x = master_x + (dx * l_x - dy * l_y);
+        *p_y = master_y + (dy * l_x + dx * l_y);
     }
     else {
-        theta_0 = crankshaftAngle;
-        p_x_0 = rod.getCrankshaft()->getPosX();
-        p_y_0 = rod.getCrankshaft()->getPosY();
-        rod.getCrankshaft()->getRodJournalPositionLocal(rod.getPiston()->getCylinderIndex(), &l_x, &l_y);
-    }
+        double l_x, l_y;
+        rod.getCrankshaft()->getRodJournalPositionLocal(journal, &l_x, &l_y);
 
-    const double dx = std::cos(theta_0);
-    const double dy = std::sin(theta_0);
-    *p_x = p_x_0 + (dx * l_x - dy * l_y);
-    *p_y = p_y_0 + (dy * l_x + dx * l_y);
+        const double dx = std::cos(crankshaftAngle);
+        const double dy = std::sin(crankshaftAngle);
+        *p_x = rod.getCrankshaft()->getPosX() + (dx * l_x - dy * l_y);
+        *p_y = rod.getCrankshaft()->getPosY() + (dy * l_x + dx * l_y);
+    }
 
     // (bank->m_x + bank->m_dx * s - p_x)^2 + (bank->m_y + bank->m_dy * s - p_y)^2 = (rod->m_length)^2
     const double a = bank.getDx() * bank.getDx() + bank.getDy() * bank.getDy();
@@ -228,15 +240,11 @@ bool placeRod(
 
     *s = std::max(s0, s1);
     if (*s < 0) return false;
-   
-    if (s != nullptr) {
-        const double dx = (bank.getX() + bank.getDx() * (*s)) - (*p_x);
-        const double dy = (bank.getY() + bank.getDy() * (*s)) - (*p_y);
 
-        *theta = (dy > 0)
-            ? std::acos(dx)
-            : -std::acos(dx);
-    }
+    // From the big end to the little end (on the bank's axis at s).
+    const double rod_x = (bank.getX() + bank.getDx() * (*s)) - (*p_x);
+    const double rod_y = (bank.getY() + bank.getDy() * (*s)) - (*p_y);
+    *theta = std::atan2(rod_y, rod_x) - constants::pi / 2;
 
     return true;
 }
@@ -247,13 +255,8 @@ void Engine::calculateDisplacement() {
     // numerical approximation.
     constexpr int Resolution = 1000;
 
-    double *min_s = new double[m_cylinderCount];
-    double *max_s = new double[m_cylinderCount];
-
-    for (int i = 0; i < m_cylinderCount; ++i) {
-        min_s[i] = DBL_MAX;
-        max_s[i] = -DBL_MAX;
-    }
+    std::vector<double> min_s(static_cast<size_t>(m_cylinderCount), DBL_MAX);
+    std::vector<double> max_s(static_cast<size_t>(m_cylinderCount), -DBL_MAX);
 
     for (int j = 0; j < Resolution; ++j) {
         const double crankshaftAngle = 2 * (j / static_cast<double>(Resolution)) * constants::pi;
@@ -262,7 +265,6 @@ void Engine::calculateDisplacement() {
             const Piston &piston = m_pistons[i];
             const CylinderBank &bank = *piston.getCylinderBank();
             const ConnectingRod &rod = *piston.getRod();
-            const Crankshaft &shaft = *rod.getCrankshaft();
 
             double p_x, p_y;
             double theta;
@@ -270,7 +272,6 @@ void Engine::calculateDisplacement() {
             if (!placeRod(
                 rod,
                 bank,
-                shaft,
                 crankshaftAngle,
                 &p_x,
                 &p_y,
@@ -345,14 +346,12 @@ double Engine::getIntakeAfr() const {
         totalFuel += m_intakes[i].m_system.n_fuel();
     }
 
-    constexpr double octaneMolarMass = units::mass(114.23, units::g);
-    constexpr double oxygenMolarMass = units::mass(31.9988, units::g);
 
     if (totalFuel == 0) return 0;
     else {
         return
-            (oxygenMolarMass * totalOxygen / 0.21)
-            / (totalFuel * octaneMolarMass);
+            (molar_mass::oxygen * totalOxygen / 0.21)
+            / (totalFuel * molar_mass::octane);
     }
 }
 
@@ -366,18 +365,15 @@ double Engine::getExhaustO2() const {
         totalFuel += m_exhaustSystems[i].m_system.n_fuel();
     }
 
-    constexpr double octaneMolarMass = units::mass(114.23, units::g);
-    constexpr double oxygenMolarMass = units::mass(31.9988, units::g);
-    constexpr double nitrogenMolarMass = units::mass(28.014, units::g);
 
     if (totalFuel == 0) return 0;
     else {
         return
-            (oxygenMolarMass * totalOxygen)
+            (molar_mass::oxygen * totalOxygen)
             / (
-                totalFuel * octaneMolarMass
-                + nitrogenMolarMass * totalInert
-                + oxygenMolarMass * totalOxygen);
+                totalFuel * molar_mass::octane
+                + molar_mass::nitrogen * totalInert
+                + molar_mass::oxygen * totalOxygen);
     }
 }
 

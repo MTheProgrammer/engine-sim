@@ -5,58 +5,50 @@
 
 #include <cmath>
 #include <assert.h>
-#include <chrono>
-#include <set>
+#include <algorithm>
+#include <iterator>
+
+namespace {
+    // Exhaust gauge pressure (Pa) to the synthesizer's input.
+    constexpr double PressureToSample = 1600;
+
+    // The peak of an exhaust pulse at full load (Pa, gauge), typically.
+    constexpr double FullLoadExhaustPressure = 3.0E4;
+}
 
 PistonEngineSimulator::PistonEngineSimulator() {
-    m_engine = nullptr;
-    m_transmission = nullptr;
-    m_vehicle = nullptr;
-    m_delayFilters = nullptr;
-
-    m_crankConstraints = nullptr;
-    m_cylinderWallConstraints = nullptr;
-    m_linkConstraints = nullptr;
-    m_crankshaftFrictionConstraints = nullptr;
-    m_crankshaftLinks = nullptr;
-
-    m_exhaustFlowStagingBuffer = nullptr;
-
     m_derivativeFilter.m_dt = 1.0;
     m_fluidSimulationSteps = 8;
+    m_airDrawn = 0;
+    std::fill(std::begin(m_lastGasPressure), std::end(m_lastGasPressure), 0.0);
+    m_gasPressureKnown = false;
+    m_airFlow[0] = m_airFlow[1] = 0;
 }
 
 PistonEngineSimulator::~PistonEngineSimulator() {
-    assert(m_crankConstraints == nullptr);
-    assert(m_cylinderWallConstraints == nullptr);
-    assert(m_linkConstraints == nullptr);
-    assert(m_crankshaftFrictionConstraints == nullptr);
-    assert(m_exhaustFlowStagingBuffer == nullptr);
-    assert(m_delayFilters == nullptr);
+    assert(m_crankConstraints.empty());
+    assert(m_linkConstraints.empty());
 }
 
 void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Transmission *transmission) {
     Simulator::loadSimulation(engine, vehicle, transmission);
 
-    m_engine = engine;
-    m_vehicle = vehicle;
-    m_transmission = transmission;
-
     const int crankCount = m_engine->getCrankshaftCount();
     const int cylinderCount = m_engine->getCylinderCount();
-    const int linkCount = cylinderCount * 2;
 
     if (crankCount <= 0) return;
 
-    m_crankConstraints = new atg_scs::FixedPositionConstraint[crankCount];
-    m_cylinderWallConstraints = new atg_scs::LineConstraint[cylinderCount];
-    m_linkConstraints = new atg_scs::LinkConstraint[linkCount];
-    m_crankshaftFrictionConstraints = new atg_scs::RotationFrictionConstraint[crankCount];
-    m_crankshaftLinks = new atg_scs::ClutchConstraint[crankCount - 1];
-    m_delayFilters = new DelayFilter[cylinderCount];
+    m_crankConstraints = std::vector<atg_scs::FixedPositionConstraint>(static_cast<size_t>(crankCount));
+    m_cylinderWallConstraints = std::vector<atg_scs::LineConstraint>(static_cast<size_t>(cylinderCount));
+    m_linkConstraints = std::vector<atg_scs::LinkConstraint>(static_cast<size_t>(cylinderCount) * 2);
+    m_crankshaftFrictionConstraints =
+        std::vector<atg_scs::RotationFrictionConstraint>(static_cast<size_t>(crankCount));
+    m_crankshaftLinks = std::vector<atg_scs::ClutchConstraint>(static_cast<size_t>(crankCount - 1));
+    m_delayFilters = std::vector<DelayFilter>(static_cast<size_t>(cylinderCount));
 
-    const double ks = 5000;
-    const double kd = 10;
+    // Stiffness and damping of the constraints' position correction.
+    constexpr double ks = 5000;
+    constexpr double kd = 10;
 
     for (int i = 0; i < crankCount; ++i) {
         Crankshaft *outputShaft = m_engine->getCrankshaft(0);
@@ -156,7 +148,7 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
         m_linkConstraints[i * 2 + 1]
             .setLocalPosition2(journal_x, journal_y);
         m_linkConstraints[i * 2 + 1].m_ks = ks;
-        m_linkConstraints[i * 2 + 0].m_kd = kd;
+        m_linkConstraints[i * 2 + 1].m_kd = kd;
 
         piston->m_body.m = piston->getMass();
         piston->m_body.I = 1.0;
@@ -182,6 +174,93 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
 
     placeAndInitialize();
     initializeSynthesizer();
+    initializeSound();
+    initializePipes();
+}
+
+// What the synthesizer needs to know of the engine: its size, its pipes, and how loud its exhaust gets.
+void PistonEngineSimulator::initializeSound() {
+    const int cylinderCount = m_engine->getCylinderCount();
+
+    m_engine->calculateDisplacement();
+    double intakeLength = 0;
+    for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
+        intakeLength += m_engine->getIntake(i)->getRunnerLength() / m_engine->getIntakeCount();
+    }
+
+    EngineNoise::Parameters noise;
+    noise.cylinderVolume = m_engine->getDisplacement() / cylinderCount;
+    noise.displacement = m_engine->getDisplacement();
+    noise.intakeLength = intakeLength;
+    synthesizer().initializeEngineNoise(noise);
+
+    for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
+        ExhaustSystem *exhaust = m_engine->getExhaustSystem(i);
+        double loudest = 0;
+        for (int j = 0; j < cylinderCount; ++j) {
+            Piston *piston = m_engine->getPiston(j);
+            if (m_engine->getHead(piston->getCylinderBank()->getIndex())->getExhaustSystem(piston->getCylinderIndex())
+                == exhaust)
+            {
+                loudest = std::max(loudest, exhaustGain(j));
+            }
+        }
+
+        const Turbocharger *turbo = exhaust->getTurbocharger();
+        synthesizer().setExhaust(
+            i,
+            FullLoadExhaustPressure * loudest,
+            (turbo != nullptr) ? turbo->getIndex() : -1,
+            (turbo != nullptr) ? turbo->getParameters().exhaustMuffling : 0.0);
+    }
+
+    Synthesizer::AudioParameters audio = synthesizer().getAudioParameters();
+    audio.leveling = static_cast<float>(m_engine->getInitialLeveling());
+    audio.blockVolume = static_cast<float>(m_engine->getInitialBlockVolume());
+    audio.intakeVolume = static_cast<float>(m_engine->getInitialIntakeVolume());
+    audio.pipeVolume = static_cast<float>(m_engine->getInitialPipeVolume());
+    synthesizer().setAudioParameters(audio);
+}
+
+void PistonEngineSimulator::initializePipes() {
+    m_pipes.assign(static_cast<size_t>(m_engine->getExhaustSystemCount()), Pipes());
+    m_pipeSamples.assign(m_pipes.size(), 0.0);
+    for (size_t i = 0; i < m_pipes.size(); ++i) {
+        const ExhaustSystem *exhaust = m_engine->getExhaustSystem(static_cast<int>(i));
+        Pipes &pipes = m_pipes[i];
+
+        // Longer systems than the longest, a volume's equivalent in some scripts, sound no different.
+        constexpr double Shortest = units::distance(0.2, units::m), Longest = units::distance(5.0, units::m);
+        ExhaustPipes::Parameters params;
+        params.tailpipeLength = clamp(exhaust->getTailpipeLength(), Shortest, Longest);
+        params.tailpipeArea = exhaust->getCollectorCrossSectionArea();
+        for (int j = 0; j < m_engine->getCylinderCount(); ++j) {
+            const Piston *piston = m_engine->getPiston(j);
+            CylinderHead *head = m_engine->getHead(piston->getCylinderBank()->getIndex());
+            if (head->getExhaustSystem(piston->getCylinderIndex()) != exhaust) continue;
+
+            pipes.cylinders.push_back(j);
+            pipes.gain = std::max(pipes.gain, exhaustGain(j));
+            params.headerArea = head->getExhaustRunnerCrossSectionArea();
+            params.headerLengths.push_back(clamp(
+                exhaust->getPrimaryTubeLength() + head->getHeaderPrimaryLength(piston->getCylinderIndex()),
+                Shortest, Longest));
+        }
+        pipes.portFlow.assign(pipes.cylinders.size(), 0.0);
+        pipes.waves.initialize(
+            params, static_cast<double>(getSimulationFrequency()), static_cast<uint32_t>(i + 1));
+    }
+}
+
+double PistonEngineSimulator::exhaustGain(int cylinder) const {
+    const Piston *piston = m_engine->getPiston(cylinder);
+    CylinderHead *head = m_engine->getHead(piston->getCylinderBank()->getIndex());
+    const ExhaustSystem *exhaust = head->getExhaustSystem(piston->getCylinderIndex());
+    const double length = head->getHeaderPrimaryLength(piston->getCylinderIndex()) + exhaust->getLength();
+    return PressureToSample
+        * head->getSoundAttenuation(piston->getCylinderIndex())
+        * exhaust->getAudioVolume()
+        / (m_engine->getCylinderCount() * length * length);
 }
 
 double PistonEngineSimulator::getAverageOutputSignal() const {
@@ -212,7 +291,10 @@ void PistonEngineSimulator::initializeDelayFilters() {
 }
 
 void PistonEngineSimulator::simulationFrequencyChanged() {
-    if (m_delayFilters != nullptr && m_engine != nullptr) initializeDelayFilters();
+    if (!m_delayFilters.empty() && m_engine != nullptr) {
+        initializeDelayFilters();
+        initializePipes();
+    }
 }
 
 void PistonEngineSimulator::placeAndInitialize() {
@@ -240,8 +322,8 @@ void PistonEngineSimulator::placeAndInitialize() {
 
     m_engine->getIgnitionModule()->reset();
 
-    m_exhaustFlowStagingBuffer = new double[
-        m_engine->getExhaustSystemCount() + m_engine->getTurbochargerCount() * Turbocharger::ControlCount];
+    m_exhaustSamples.assign(static_cast<size_t>(m_engine->getExhaustSystemCount()), 0.0);
+    m_turboControls.assign(static_cast<size_t>(m_engine->getTurbochargerCount()), TurboControls());
 }
 
 void PistonEngineSimulator::placeCylinder(int i) {
@@ -299,14 +381,16 @@ void PistonEngineSimulator::simulateStep_() {
     im->update(timestep);
 
     const int cylinderCount = m_engine->getCylinderCount();
-    const bool compressionIgnition = im->isCompressionIgnition();
+    InjectionPump *pump = m_engine->getInjectionPump();
+    const bool compressionIgnition = pump != nullptr;
+    // Engine::getThrottle is the plate's closure (1: shut); this is how far the pedal is down.
     const double pedal = 1.0 - m_engine->getThrottle();
     for (int i = 0; i < cylinderCount; ++i) {
         if (im->getIgnitionEvent(i)) {
             if (compressionIgnition) {
                 m_engine->getChamber(i)->startInjection(
-                    im->getInjectionQuantity(pedal),
-                    im->getInjectionRate());
+                    pump->getInjectionQuantity(pedal),
+                    pump->getInjectionRate());
             }
             else {
                 m_engine->getChamber(i)->ignite();
@@ -332,6 +416,7 @@ void PistonEngineSimulator::simulateStep_() {
         for (int j = 0; j < intakeCount; ++j) {
             m_engine->getIntake(j)->process(fluidTimestep);
             m_engine->getIntake(j)->m_flowRate += m_engine->getIntake(j)->m_flow;
+            m_airDrawn += m_engine->getIntake(j)->m_flow;
         }
 
         for (int j = 0; j < cylinderCount; ++j) {
@@ -340,7 +425,7 @@ void PistonEngineSimulator::simulateStep_() {
     }
 
     // A diesel has no throttle: its turbo always sees an open intake (no blow-off; boost follows the exhaust).
-    const double throttleOpening = compressionIgnition ? 1.0 : 1.0 - m_engine->getThrottle();
+    const double throttleOpening = compressionIgnition ? 1.0 : pedal;
     for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
         m_engine->getTurbocharger(i)->process(timestep, throttleOpening);
     }
@@ -372,36 +457,33 @@ void PistonEngineSimulator::endFrame() {
 }
 
 void PistonEngineSimulator::destroy() {
+    // The system first: it points into the constraints.
     if (m_system != nullptr) m_system->reset();
 
-    if (m_crankConstraints != nullptr) delete[] m_crankConstraints;
-    if (m_cylinderWallConstraints != nullptr) delete[] m_cylinderWallConstraints;
-    if (m_linkConstraints != nullptr) delete[] m_linkConstraints;
-    if (m_crankshaftFrictionConstraints != nullptr) delete[] m_crankshaftFrictionConstraints;
-    if (m_exhaustFlowStagingBuffer != nullptr) delete[] m_exhaustFlowStagingBuffer;
-    if (m_system != nullptr) delete m_system;
-    if (m_delayFilters != nullptr) delete[] m_delayFilters;
+    m_crankConstraints.clear();
+    m_crankshaftLinks.clear();
+    m_crankshaftFrictionConstraints.clear();
+    m_cylinderWallConstraints.clear();
+    m_linkConstraints.clear();
+    m_delayFilters.clear();
+    m_exhaustSamples.clear();
+    m_turboControls.clear();
+    m_pipes.clear();
+    m_pipeSamples.clear();
 
-    m_crankConstraints = nullptr;
-    m_cylinderWallConstraints = nullptr;
-    m_linkConstraints = nullptr;
-    m_crankshaftFrictionConstraints = nullptr;
-    m_exhaustFlowStagingBuffer = nullptr;
-    m_system = nullptr;
-
-    m_vehicle = nullptr;
-    m_transmission = nullptr;
-    m_engine = nullptr;
-    m_delayFilters = nullptr;
+    Simulator::destroy();  // the system itself, the synthesizer and the dyno samples
 }
 
 void PistonEngineSimulator::writeToSynthesizer() {
     const int exhaustSystemCount = m_engine->getExhaustSystemCount();
-    for (int i = 0; i < exhaustSystemCount; ++i) {
-        m_exhaustFlowStagingBuffer[i] = 0;
-    }
+    std::fill(m_exhaustSamples.begin(), m_exhaustSamples.end(), 0.0);
 
-    const double attenuation = std::min(std::abs(filteredEngineSpeed()), 40.0) / 40.0;
+    // The exhaust is silent with the crank still and at full level from this speed (rad/s) up.
+    constexpr double FullSoundSpeed = 40.0;
+    // The weight of the dynamic pressure of the flow along the pipe, in each direction, beside the static pressure.
+    constexpr double DynamicPressureWeight = 0.1;
+
+    const double attenuation = std::min(std::abs(filteredEngineSpeed()), FullSoundSpeed) / FullSoundSpeed;
     const double attenuation_3 = attenuation * attenuation * attenuation;
 
     const double timestep = getTimestep();
@@ -413,30 +495,77 @@ void PistonEngineSimulator::writeToSynthesizer() {
         ExhaustSystem *exhaust = head->getExhaustSystem(piston->getCylinderIndex());
         CombustionChamber *chamber = m_engine->getChamber(i);
 
-        const double exhaustLength =
-            head->getHeaderPrimaryLength(piston->getCylinderIndex())
-            + exhaust->getLength();
-
         double exhaustFlow =
-            attenuation_3 * 1600 * (
+            attenuation_3 * (
                 1.0 * (chamber->m_exhaustRunnerAndPrimary.pressure() - units::pressure(1.0, units::atm))
-                + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(1.0, 0.0)
-                + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(-1.0, 0.0));
+                + DynamicPressureWeight * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(1.0, 0.0)
+                + DynamicPressureWeight * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(-1.0, 0.0));
 
         const double delayedExhaustPulse =
             m_delayFilters[i].fast_f(exhaustFlow);
 
-        ExhaustSystem *exhaustSystem = head->getExhaustSystem(piston->getCylinderIndex());
-        m_exhaustFlowStagingBuffer[exhaustSystem->getIndex()] +=
-            head->getSoundAttenuation(piston->getCylinderIndex())
-            * (exhaustSystem->getAudioVolume() * delayedExhaustPulse / cylinderCount)
-            * (1 / (exhaustLength * exhaustLength));
+        m_exhaustSamples[exhaust->getIndex()] +=
+            exhaustGain(i) * delayedExhaustPulse;
     }
 
     for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
-        m_engine->getTurbocharger(i)->getControls(
-            m_exhaustFlowStagingBuffer + exhaustSystemCount + i * Turbocharger::ControlCount);
+        m_turboControls[static_cast<size_t>(i)] = m_engine->getTurbocharger(i)->getControls();
     }
 
-    synthesizer().writeInput(m_exhaustFlowStagingBuffer);
+    // The engine's own noise. With a turbocharger the mouth of the intake is the compressor's.
+    double gasPressure[EngineNoiseInput::Places] = {};
+    for (int i = 0; i < cylinderCount; ++i) {
+        gasPressure[i % EngineNoiseInput::Places] += m_engine->getChamber(i)->m_system.pressure();
+    }
+
+    double airFlow = m_airDrawn / timestep;
+    m_airDrawn = 0;
+    double turboFlow = 0;
+    bool boosted = false;
+    for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
+        const Turbocharger *turbo = m_engine->getTurbocharger(i);
+        if (turbo->boostsIntake()) {
+            turboFlow += turbo->getAirFlow();
+            boosted = true;
+        }
+    }
+    if (boosted) airFlow = turboFlow;
+
+    // At rest the flow through an open plate flips its sign from step to step (the pressures are equal but for the
+    // solver's steps): smoothed away, below what the intake sounds at.
+    constexpr double FlowSmoothing = 0.15E-3 * units::sec;
+    const double smoothing = timestep / (FlowSmoothing + timestep);
+    const double lastAirFlow = m_airFlow[1];
+    m_airFlow[0] += smoothing * (airFlow - m_airFlow[0]);
+    m_airFlow[1] += smoothing * (m_airFlow[0] - m_airFlow[1]);
+
+    EngineNoiseInput noise;
+    if (m_gasPressureKnown) {
+        constexpr double BarPerMillisecond = units::bar / (1.0E-3 * units::sec);
+        constexpr double PerMillisecond = 1.0 / (1.0E-3 * units::sec);
+        for (int i = 0; i < EngineNoiseInput::Places; ++i) {
+            noise.knock[i] =
+                static_cast<float>((gasPressure[i] - m_lastGasPressure[i]) / timestep / BarPerMillisecond);
+        }
+        noise.induction = static_cast<float>((m_airFlow[1] - lastAirFlow) / timestep / PerMillisecond);
+        noise.airFlow = static_cast<float>(m_airFlow[1]);
+    }
+    std::copy(std::begin(gasPressure), std::end(gasPressure), m_lastGasPressure);
+    m_gasPressureKnown = true;
+
+    // The waves in the exhaust pipes, driven by what left the cylinders in this step.
+    for (size_t i = 0; i < m_pipes.size(); ++i) {
+        Pipes &pipes = m_pipes[i];
+        double temperature = 0;
+        for (size_t j = 0; j < pipes.cylinders.size(); ++j) {
+            CombustionChamber *chamber = m_engine->getChamber(pipes.cylinders[j]);
+            const double T = chamber->m_exhaustRunnerAndPrimary.temperature();
+            pipes.portFlow[j] = chamber->getLastTimestepExhaustFlow() / timestep
+                * constants::R * T / units::pressure(1.0, units::atm);
+            temperature += T / static_cast<double>(pipes.cylinders.size());
+        }
+        m_pipeSamples[i] = attenuation_3 * pipes.gain * pipes.waves.step(pipes.portFlow.data(), temperature);
+    }
+
+    synthesizer().writeInput(m_exhaustSamples.data(), m_turboControls.data(), &noise, m_pipeSamples.data());
 }

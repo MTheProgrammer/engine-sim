@@ -5,13 +5,47 @@
 > [LICENSE](LICENSE)). All credit for the simulator goes to him; please support his work and the
 > [Engine Simulator community edition](https://github.com/Engine-Simulator/engine-sim-community-edition).
 >
-> This fork keeps upstream `85f7c3b` and adds, as separate commits: macOS arm64/clang build fixes;
-> an out-of-bounds write fix (`lastValveLift`); four fixes ported from
-> [danieljsinclair/engine-sim](https://github.com/danieljsinclair/engine-sim) (MIT); the synthesizer's input
-> low-pass as an audio parameter; partitioned FFT convolution (Accelerate on Apple platforms, vendored pocketfft
-> elsewhere); exhaust delay filters sized at the simulation frequency; a script compiler usable without changing the
-> working directory. These let it run headless (simulator, synthesizer and script compiler, no GUI) as an embedded
-> engine sound source. The licence stays MIT.
+> This fork starts from upstream `85f7c3b` and no longer tracks it. What it adds:
+>
+> - **More of the engine's sound**: combustion noise through the block (a diesel's clatter), the intake, an exhaust
+>   muffled by its turbine (an open wastegate lets more past), and an idle that is quieter than full load. Each has a
+>   setting in the engine scripts (`block_volume`, `intake_volume` and `leveling` of `engine`, `exhaust_muffling` of
+>   `turbocharger`) and a key in the application (J, K, L, O + scroll).
+> - **Exhaust pipes**: the pressure waves in the headers, collector and tailpipe are simulated for their sound: the
+>   resonances of the pipes, the rhythm of unequal headers, the rasp and hiss under load (`pipe_volume` of `engine`,
+>   `tailpipe_length` of `exhaust_system`; I + scroll).
+>   The hiss follows from the speed of the gas and the size of the pipe (Lighthill's law of jet noise).
+> - **Engine dimensions**: compression ratios, bores and pipe sizes of the bundled engines are those published for the
+>   real ones where there are any; the scripts say which are estimates.
+> - **The overrun**: with the throttle shut an air valve holds some pressure in the manifold (`overrun_pressure` of
+>   `intake`), charges too thin to burn misfire, and their fuel crackles in hot headers (`afterburn` of
+>   `exhaust_system`; P + scroll).
+> - **Turbochargers**: a turbine and a compressor on one shaft, moving a conserved mass of gas; spool, wastegate or
+>   variable geometry, blow-off valve or compressor surge, their sound, and real boost for an intake that draws
+>   from one (`turbocharger` in scripts; `assets/engines/diesel/03_vw_passat_19_tdi_afn.mr`,
+>   twin: `assets/engines/atg-video-2/03_2jz_gte.mr`).
+> - **Diesel engines**: compression ignition, an injection pump with idle and high-idle governors
+>   (`assets/engines/diesel/`).
+> - **Headless use** as an embedded engine sound source: the simulator, synthesizer and script compiler build
+>   without the GUI on macOS and Linux (`tools/engine_render` renders a script to a WAV file), the compiler needs no
+>   working-directory change, and a run repeats exactly for a given seed.
+> - **Faster audio**: partitioned FFT convolution (Accelerate on Apple platforms, vendored pocketfft elsewhere).
+> - **Fixes** to upstream defects (leaks, an out-of-bounds write, data races in the synthesizer, the displacement
+>   of radial engines, among others), four of them ported from
+>   [danieljsinclair/engine-sim](https://github.com/danieljsinclair/engine-sim) (MIT).
+> - **Tests that run**: unit tests and end-to-end runs of real engine scripts (`test/`, googletest), in CI in
+>   release and under AddressSanitizer / UndefinedBehaviorSanitizer:
+>   `cd tools/engine_render && cmake --preset release && cmake --build --preset release && ctest --preset release`
+>
+> - **The application on Windows, macOS and Linux**: the GUI runs on SDL2 and OpenGL 4.1 (a modified copy of
+>   delta-studio in `dependencies/delta-studio/`, see its README), and takes an engine script on the command line:
+>   `engine-sim-app assets/engines/diesel/03_vw_passat_19_tdi_afn.mr`. With a turbocharger the manifold
+>   gauge becomes a boost gauge (`boost_units` in the script's settings: psi or kPa) and shaft speed, wastegate, exhaust
+>   pressure and charge temperature join it; a diesel's ignition lamps and switch are labelled as its injection.
+> - **A licence check** (`scripts/check_licenses.py`, a test): nothing that ships is GPL or LGPL, and every
+>   third-party component is listed in `dependencies/licenses.toml`.
+>
+> The licence stays MIT.
 >
 > Third-party code: [pocketfft](https://github.com/mreineck/pocketfft) (BSD-3-Clause, Max-Planck-Society), vendored
 > in `dependencies/pocketfft/` with its licence and one small local patch (see its README).
@@ -53,6 +87,12 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | C + Scroll | High frequency gain |
 | V + Scroll | Low frequency noise |
 | B + Scroll | High frequency noise |
+| J + Scroll | Combustion noise (engine block) |
+| K + Scroll | Intake sound |
+| L + Scroll | Leveling (1: the exhaust is as loud at idle as at full load) |
+| O + Scroll | Turbo muffling of the exhaust |
+| I + Scroll | Pressure waves in the exhaust pipes |
+| P + Scroll | Crackle on the overrun |
 | N + Scroll | Simulation frequency |
 | M | Increase view layer |
 | , | Decrease view layer |
@@ -71,33 +111,38 @@ The RPM hold feature will hold the engine at a specific RPM and also measure the
 I wrote this to demo in a [YouTube video](https://youtu.be/RKT-sKtR970), not as a real product. If you would like it to become a usable product please reach out to me or join my Discord (link can be found in the description of the aforementioned YouTube video). I use this codebase for my own purposes and so it might change frequently and without warning.
 
 ## How do I build it? (Ignore this section if you're not a developer!)
-**Note: this project currently only builds on Windows!**
+The application, the headless tools and the tests build on Windows, macOS and Linux.
 
 ### Step 1 - Clone the repository
-```git clone --recurse-submodules https://github.com/ange-yaghi/engine-sim```
+```git clone --recurse-submodules https://github.com/MTheProgrammer/engine-sim```
 
-### Step 2 - Install CMake
-Install the latest version of CMake [here](https://cmake.org/) if it's not already installed.
+### Step 2 - Install the dependencies
+A C++17 compiler, CMake 3.25 or newer, Ninja, flex and Bison 3.2 or newer, SDL2, and OpenGL 4.1 at run time.
+Boost and the DirectX SDK are no longer needed.
 
-### Step 3 - Install Dependencies
-You will need to install the following dependencies and CMake will need to be able to locate them (ie. they need to be listed on your PATH):
+- **macOS**: `brew install cmake ninja bison flex sdl2`
+- **Linux** (Debian, Ubuntu): `apt install cmake ninja-build clang bison flex libfl-dev libsdl2-dev libgl-dev`,
+  and build with clang (`CXX=clang++ cmake --preset release`): the script compiler does not compile with GCC
+- **Windows**: Visual Studio 2022, `vcpkg install sdl2 --triplet x64-windows`, `choco install winflexbison3`
 
-    1. SDL2
-    2. SDL2_image
-    3. Boost (make sure to build the optional dependencies)
-    4. Flex and Bison
-
-### Step 4 - Build and Run
-From the root directory of the project, run the following commands:
-
+### Step 3 - Build, test and run
 ```
-mkdir build
-cd build
-cmake ..
-cmake --build .
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
+build/app/release/engine-sim-app
 ```
 
-If these steps are successful, a Visual Studio solution will be generated in ```build```. You can open this project with Visual Studio and then run the ```engine-sim-app``` project. If you encounter an error telling you that you're missing DLLs, you will have to copy those DLLs to your EXE's directory.
+On macOS the system's Bison and flex are too old: add
+`-DBISON_EXECUTABLE=$(brew --prefix bison)/bin/bison -DFLEX_EXECUTABLE=$(brew --prefix flex)/bin/flex -DFLEX_INCLUDE_DIR=$(brew --prefix flex)/include`
+to the first command. On Windows, configure with vcpkg's toolchain file instead of the preset:
+`cmake -B build/app/msvc -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`, then
+`cmake --build build/app/msvc --config Release`.
+
+`engine-sim-app` loads `assets/main.mr`, or the engine script named on the command line; `--help` lists its
+options. `-DENGINE_SIM_GUI=OFF` builds only the simulator library, `engine_render` and the tests (no SDL2, no
+OpenGL). A build that is to be given to other people has to carry SDL2 with it (the development build links the
+one installed on the machine).
 
 ## Patreon Supporters
 

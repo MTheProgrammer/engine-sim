@@ -72,7 +72,7 @@ public node i5_camshaft_builder {
 private node audi_i5_head {
     input intake_camshaft;
     input exhaust_camshaft;
-    input chamber_volume: 50 * units.cc;
+    input chamber_volume: 51.3 * units.cc;
     input intake_runner_volume: 149.6 * units.cc;
     input intake_runner_cross_section_area: 1.9 * units.inch * 1.9 * units.inch;
     input exhaust_runner_volume: 50.0 * units.cc;
@@ -144,8 +144,8 @@ public node audi_i5_2_2L {
         simulation_frequency: 17000
     )
 
-    label stroke(79.5 * units.mm)
-    label bore(86.4 * units.mm)
+    label stroke(86.4 * units.mm)
+    label bore(82.5 * units.mm)
     label rod_length(5.142 * units.inch)
     label rod_mass(535 * units.g)
     label compression_height(32.8 * units.mm)
@@ -222,11 +222,12 @@ public node audi_i5_2_2L {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(36 * units.mm / 2),  // half of its 2 in pipe: two systems share it
         outlet_flow_rate: k_carb(500.0),
         primary_tube_length: 10.0 * units.inch,
         primary_flow_rate: k_carb(100.0),
         velocity_decay: 1.0,
-        volume: 50.0 * units.L
+        length: 6.168 * units.m
     )
 
     exhaust_system exhaust0(
@@ -313,7 +314,7 @@ public node audi_i5_2_2L {
 
     b0.set_cylinder_head (
         audi_i5_head(
-            chamber_volume: 50 * units.cc,
+            chamber_volume: 51.3 * units.cc,
             intake_camshaft: camshaft.intake_cam,
             exhaust_camshaft: camshaft.exhaust_cam,
             flow_attenuation: 0.9

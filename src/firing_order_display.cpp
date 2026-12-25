@@ -6,6 +6,7 @@
 #include "../include/engine_sim_application.h"
 #include "../include/ui_utilities.h"
 
+#include <algorithm>
 #include <sstream>
 
 #undef min
@@ -59,7 +60,9 @@ void FiringOrderDisplay::render() {
     const Bounds title = m_bounds.verticalSplit(1.0f, 0.9f);
     const Bounds body = m_bounds.verticalSplit(0.0f, 0.9f);
 
-    drawCenteredText("Ignition", title.inset(20.0f), 24.0f);
+    // A diesel has no spark: the lamps show its injections.
+    const bool diesel = m_engine != nullptr && m_engine->isCompressionIgnition();
+    drawCenteredText(diesel ? "Injection" : "Ignition", title.inset(20.0f), 24.0f);
 
     const int banks = (m_engine == nullptr)
         ? 0

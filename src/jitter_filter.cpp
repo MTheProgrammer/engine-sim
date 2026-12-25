@@ -1,7 +1,6 @@
 #include "../include/jitter_filter.h"
 
 JitterFilter::JitterFilter() {
-    m_history = nullptr;
     m_maxJitter = 0;
     m_offset = 0;
     m_jitterScale = 0.0f;
@@ -18,9 +17,8 @@ void JitterFilter::initialize(
 {
     m_maxJitter = maxJitter;
 
-    m_history = new float[maxJitter];
+    m_history.assign(static_cast<size_t>(maxJitter), 0.0f);
     m_offset = 0;
-    memset(m_history, 0, sizeof(float) * maxJitter);
 
     m_noiseFilter.setCutoffFrequency(cutoffFrequency, audioFrequency);
 }

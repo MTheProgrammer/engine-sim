@@ -4,7 +4,16 @@
 #include "../include/units.h"
 #include "../include/csv_io.h"
 
+#include <filesystem>
 #include <sstream>
+#include <string>
+
+namespace {
+    // Some tests leave a trace of the run for inspection: in the temporary directory, not wherever they are run.
+    std::string traceFile() {
+        return (std::filesystem::temp_directory_path() / "gas_system_test_output.csv").string();
+    }
+}
 
 TEST(GasSystemTests, GasSystemSanity) {
     GasSystem system;
@@ -90,6 +99,8 @@ TEST(GasSystemTests, PressureEqualizationEnergyConservation) {
     EXPECT_NEAR(finalSystemEnergy, initialSystemEnergy, 1E-4);
 }
 
+// pressureEquilibriumMaxFlow is the amount that equalizes the two pressures, positive out of the system it is called
+// on and negative into it; the gas moves with the energy of the side it leaves.
 TEST(GasSystemTests, PressureEquilibriumMaxFlow) {
     GasSystem system1, system2;
     system1.initialize(
@@ -104,21 +115,28 @@ TEST(GasSystemTests, PressureEquilibriumMaxFlow) {
         units::celcius(25.0)
     );
 
+    // system2 is at the higher pressure: the flow is into system1.
     const double maxFlowIn = system1.pressureEquilibriumMaxFlow(&system2);
+    ASSERT_LT(maxFlowIn, 0.0);
 
-    system1.loseN(maxFlowIn, system1.kineticEnergyPerMol());
-    system2.gainN(maxFlowIn, system1.kineticEnergyPerMol(), system1.mix());
+    const double E_in = system2.kineticEnergyPerMol();
+    const GasSystem::Mix mix_in = system2.mix();
+    system2.loseN(-maxFlowIn, E_in);
+    system1.gainN(-maxFlowIn, E_in, mix_in);
 
-    EXPECT_NEAR(system1.pressure(), system2.pressure(), 1E-6);
+    EXPECT_NEAR(system1.pressure(), system2.pressure(), 1E-9 * system1.pressure());
 
     system1.changePressure(units::pressure(100.0, units::atm));
 
     const double maxFlowOut = system1.pressureEquilibriumMaxFlow(&system2);
+    ASSERT_GT(maxFlowOut, 0.0);
 
-    system1.loseN(maxFlowIn, system1.kineticEnergyPerMol());
-    system2.gainN(maxFlowIn, system1.kineticEnergyPerMol(), system1.mix());
+    const double E_out = system1.kineticEnergyPerMol();
+    const GasSystem::Mix mix_out = system1.mix();
+    system1.loseN(maxFlowOut, E_out);
+    system2.gainN(maxFlowOut, E_out, mix_out);
 
-    EXPECT_NEAR(system1.pressure(), system2.pressure(), 1E-6);
+    EXPECT_NEAR(system1.pressure(), system2.pressure(), 1E-9 * system1.pressure());
 }
 
 TEST(GasSystemTests, PressureEquilibriumMaxFlowInfinite) {
@@ -132,12 +150,14 @@ TEST(GasSystemTests, PressureEquilibriumMaxFlowInfinite) {
     constexpr double P_env = units::pressure(2.0, units::atm);
     constexpr double T_env = units::celcius(25.0);
 
+    // The environment is at the higher pressure: the flow is in, at the environment's temperature.
     const double maxFlow = system1.pressureEquilibriumMaxFlow(P_env, T_env);
+    ASSERT_LT(maxFlow, 0.0);
     const double E_k_per_mol = GasSystem::kineticEnergyPerMol(T_env, system1.degreesOfFreedom());
 
-    system1.gainN(maxFlow, E_k_per_mol);
+    system1.gainN(-maxFlow, E_k_per_mol);
 
-    EXPECT_NEAR(system1.pressure(), P_env, 1E-6);
+    EXPECT_NEAR(system1.pressure(), P_env, 1E-9 * P_env);
 }
 
 TEST(GasSystemTests, PressureEquilibriumMaxFlowInfiniteOverpressure) {
@@ -151,11 +171,13 @@ TEST(GasSystemTests, PressureEquilibriumMaxFlowInfiniteOverpressure) {
     constexpr double P_env = units::pressure(2.0, units::atm);
     constexpr double T_env = units::celcius(25.0);
 
+    // The system is at the higher pressure: the flow is out, at the system's own temperature.
     const double maxFlow = system1.pressureEquilibriumMaxFlow(P_env, T_env);
+    ASSERT_GT(maxFlow, 0.0);
 
-    system1.loseN(maxFlow, GasSystem::kineticEnergyPerMol(T_env, 5));
+    system1.loseN(maxFlow, system1.kineticEnergyPerMol());
 
-    EXPECT_NEAR(system1.pressure(), P_env, 1E-6);
+    EXPECT_NEAR(system1.pressure(), P_env, 1E-9 * P_env);
 }
 
 TEST(GasSystemTests, FlowVariableVolume) {
@@ -493,7 +515,7 @@ TEST(GasSystemTests, GasVelocityReducesStaticPressure) {
     EXPECT_NEAR(finalMolecules, initialMolecules, 1E-6);
     EXPECT_NEAR(finalSystemEnergy, initialSystemEnergy, 1E-4);
 
-    csv.writeCsv("gas_system_test_output.csv", nullptr, '\t');
+    csv.writeCsv(traceFile().c_str(), nullptr, '\t');
     csv.destroy();
 }
 
@@ -625,7 +647,7 @@ TEST(GasSystemTests, GasVelocityProducesScavengingEffect) {
         csv.write(std::to_string(exhaustStaticPressure).c_str());
     }
 
-    csv.writeCsv("gas_system_test_output.csv", nullptr, '\t');
+    csv.writeCsv(traceFile().c_str(), nullptr, '\t');
     csv.destroy();
 }
 
@@ -766,7 +788,7 @@ TEST(GasSystemTests, GasVelocityProducesRamEffect) {
         csv.write(std::to_string(P_1).c_str());
     }
 
-    csv.writeCsv("gas_system_test_output.csv", nullptr, '\t');
+    csv.writeCsv(traceFile().c_str(), nullptr, '\t');
     csv.destroy();
 
     const double delay = max_n_angle - max_v_angle;
@@ -808,6 +830,6 @@ TEST(GasSystemTests, GasVelocityStabilizesInClosedSystem) {
         csv.write(std::to_string(system1.velocity_x()).c_str());
     }
 
-    csv.writeCsv("gas_system_test_output.csv", nullptr, '\t');
+    csv.writeCsv(traceFile().c_str(), nullptr, '\t');
     csv.destroy();
 }

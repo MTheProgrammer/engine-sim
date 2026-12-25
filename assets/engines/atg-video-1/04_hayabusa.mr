@@ -15,11 +15,11 @@ private node wires {
 private node hayabusa_head {
     input intake_camshaft;
     input exhaust_camshaft;
-    input chamber_volume: 19.2 * units.cc;
+    input chamber_volume: 29.1 * units.cc;  // 12.5:1
     input intake_runner_volume: 149.6 * units.cc;
     input intake_runner_cross_section_area: 10.0 * units.cm2 * 2.0;
     input exhaust_runner_volume: 50.0 * units.cc;
-    input exhaust_runner_cross_section_area: 15.0 * units.cm2 * 2.0;
+    input exhaust_runner_cross_section_area: circle_area(35 * units.mm / 2);  // 38.1 mm outside (a 4-2-1 header)
 
     input flow_attenuation: 1.0;
     input lift_scale: 1.0;
@@ -178,11 +178,12 @@ public node hayabusa_i4 {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(48 * units.mm / 2),  // the 4-2-1 header's secondaries, 50.8 mm outside
         outlet_flow_rate: k_carb(1000.0),
         primary_tube_length: 40.0 * units.inch,
         primary_flow_rate: k_carb(500.0),
         velocity_decay: 1.0,
-        volume: 10.0 * units.L
+        length: 1.234 * units.m
     )
 
     exhaust_system exhaust0(

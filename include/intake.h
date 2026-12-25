@@ -40,6 +40,10 @@ class Intake : public Part {
             // Mix fuel into the intake air (carburettor / port injection). False: air only, the fuel being injected
             // into the cylinders (diesel).
             bool PremixFuel = true;
+
+            // On the overrun, the plate shut and the engine turning fast, an air valve (idle air valve, dashpot) opens
+            // below this pressure in the plenum, as in real engines: 0 for none.
+            double OverrunPressure = units::pressure(20.0, units::kPa);
         };
 
     public:
@@ -70,7 +74,6 @@ class Intake : public Part {
         double m_totalFuelInjected;
 
     protected:
-        void processAirOnly(double dt);
         double sourcePressure() const;
         double sourceTemperature() const;
 
@@ -83,6 +86,7 @@ class Intake : public Part {
         double m_runnerLength;
         double m_velocityDecay;
         bool m_premixFuel;
+        double m_overrunPressure;
         Turbocharger *m_turbocharger;
 
         GasSystem m_atmosphere;

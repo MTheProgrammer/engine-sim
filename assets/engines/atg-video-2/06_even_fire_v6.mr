@@ -21,7 +21,7 @@ private node even_fire_v6_head {
     input intake_runner_volume: 149.6 * units.cc;
     input intake_runner_cross_section_area: 1.35 * units.inch * 1.35 * units.inch;
     input exhaust_runner_volume: 50.0 * units.cc;
-    input exhaust_runner_cross_section_area: 2.0 * units.inch * 2.0 * units.inch;
+    input exhaust_runner_cross_section_area: circle_area(38 * units.mm / 2);  // by its displacement and speed
 
     input flow_attenuation: 1.0;
     input lift_scale: 1.0;
@@ -212,6 +212,7 @@ public node even_fire_v6_90 {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(54 * units.mm / 2),  // estimated: dual 2 1/4 in pipes
         outlet_flow_rate: k_carb(1000.0),
         primary_tube_length: 20.0 * units.inch,
         primary_flow_rate: k_carb(300.0),

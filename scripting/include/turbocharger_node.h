@@ -27,11 +27,14 @@ namespace es_script {
             addInput("max_shaft_speed", &m_parameters.maxShaftSpeed);
             addInput("max_pressure_ratio", &m_parameters.maxPressureRatio);
             addInput("max_boost", &m_parameters.maxBoost);
+            addInput("variable_geometry", &m_parameters.variableGeometry);
             addInput("blow_off_valve", &m_parameters.blowOffValve);
             addInput("whine_frequency", &m_parameters.whineFrequency);
             addInput("compressor_efficiency", &m_parameters.compressorEfficiency);
             addInput("intercooler_effectiveness", &m_parameters.intercoolerEffectiveness);
             addInput("back_pressure_ratio", &m_parameters.backPressureRatio);
+            addInput("charge_volume", &m_parameters.chargeVolume);
+            addInput("exhaust_muffling", &m_parameters.exhaustMuffling);
             addInput("volume", &m_parameters.volume);
             addInput("whine_volume", &m_parameters.whineVolume);
             addInput("whoosh_volume", &m_parameters.whooshVolume);

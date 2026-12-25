@@ -235,6 +235,7 @@ public node i4_19_turbo_diesel {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(50 * units.mm / 2),  // estimated: its pipe is some 2 in
         outlet_flow_rate: k_carb(700.0),
         primary_tube_length: 12.0 * units.inch,
         primary_flow_rate: k_carb(250.0),
@@ -243,7 +244,7 @@ public node i4_19_turbo_diesel {
 
     turbocharger turbo(
         turbocharger_parameters(
-            spool_flow: 80.0 * units.scfm,
+            spool_flow: 100.0 * units.scfm,
             spool_time: 0.6 * units.sec,
             max_shaft_speed: 180000 * units.rpm,
             max_boost: 100.0 * units.kPa,

@@ -178,7 +178,7 @@ public node i6_59_truck_diesel {
     label crank_mass(40 * units.kg)
     label flywheel_mass(30 * units.kg)
     label flywheel_radius(7.5 * units.inch)
-    label compression_ratio(17.5)
+    label compression_ratio(17.2)
 
     label crank_moment(
         disk_moment_of_inertia(mass: crank_mass, radius: stroke / 2)
@@ -242,6 +242,7 @@ public node i6_59_truck_diesel {
     )
 
     exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(86 * units.mm / 2),  // estimated: narrower than the 4 in of its usual replacement
         outlet_flow_rate: k_carb(1200.0),
         primary_tube_length: 20.0 * units.inch,
         primary_flow_rate: k_carb(400.0),
@@ -250,7 +251,7 @@ public node i6_59_truck_diesel {
 
     turbocharger turbo(
         turbocharger_parameters(
-            spool_flow: 160.0 * units.scfm,
+            spool_flow: 200.0 * units.scfm,
             spool_time: 1.2 * units.sec,
             max_shaft_speed: 110000 * units.rpm,
             max_boost: 140.0 * units.kPa,

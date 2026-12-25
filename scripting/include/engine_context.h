@@ -45,6 +45,7 @@ namespace es_script {
 
         void addFunction(FunctionNode *node, Function *function);
         Function *getFunction(FunctionNode *node) const;
+        std::vector<Function *> getFunctions() const;  // every function generated in this context
 
         void addImpulseResponse(ImpulseResponseNode *node, ImpulseResponse *impulse);
         ImpulseResponse *getImpulseResponse(ImpulseResponseNode *node) const;

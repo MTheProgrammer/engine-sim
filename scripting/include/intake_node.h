@@ -50,6 +50,7 @@ namespace es_script {
             addInput("runner_length", &m_parameters.RunnerLength);
             addInput("velocity_decay", &m_parameters.VelocityDecay);
             addInput("premix_fuel", &m_parameters.PremixFuel);
+            addInput("overrun_pressure", &m_parameters.OverrunPressure);
             addInput("turbo", &m_turbocharger, InputTarget::Type::Object);
 
             ObjectReferenceNode<IntakeNode>::registerInputs();

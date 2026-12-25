@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_CYLINDER_HEAD_H
 #define ATG_ENGINE_SIM_CYLINDER_HEAD_H
 
+#include <vector>
 #include "part.h"
 
 #include "function.h"
@@ -18,7 +19,7 @@ class CylinderHead : public Part {
             Function *ExhaustPortFlow;
             Function *IntakePortFlow;
 
-            Valvetrain *Valvetrain;
+            ::Valvetrain *Valvetrain;
 
             double CombustionChamberVolume;
 
@@ -78,7 +79,7 @@ class CylinderHead : public Part {
         Camshaft *getIntakeCamshaft();
 
     protected:
-        Cylinder *m_cylinders;
+        std::vector<Cylinder> m_cylinders;
 
         CylinderBank *m_bank;
         Valvetrain *m_valvetrain;

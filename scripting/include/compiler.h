@@ -6,6 +6,7 @@
 #include "engine_sim.h"
 #include "piranha.h"
 
+#include <cassert>
 #include <string>
 #include <vector>
 
@@ -23,13 +24,12 @@ namespace es_script {
             std::vector<Function *> functions;
         };
 
-    private:
-        static Output *s_output;
-
     public:
         Compiler();
         ~Compiler();
 
+        // What the script being executed on this thread has set so far: the script's action nodes (set_engine,
+        // set_vehicle, ...) write here. Only valid inside execute(); each execute() starts from an empty Output.
         static Output *output();
 
         void initialize();
@@ -49,6 +49,11 @@ namespace es_script {
         piranha::Compiler *m_compiler;
         piranha::NodeProgram m_program;
         std::string m_errorLogPath = "error_log.log";
+        Output m_output;
+
+        // The Output of the compiler that is executing on this thread (the action nodes are created by piranha and
+        // have no other way to reach their compiler).
+        static thread_local Output *s_executing;
     };
 
 } /* namespace es_script */
