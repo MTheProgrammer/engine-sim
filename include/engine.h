@@ -17,6 +17,7 @@
 #include "throttle.h"
 #include "turbocharger.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -78,6 +79,13 @@ class Engine : public Part {
 
         // Takes ownership of a function its parts refer to (timing curves, port flow, ...): destroyed with the engine.
         void ownFunction(Function *function) { m_ownedFunctions.push_back(function); }
+
+        // Likewise of any other part a script makes for it (valvetrains, camshafts, impulse responses). Returns it.
+        template <typename T_Part>
+        T_Part *own(T_Part *part) {
+            m_ownedParts.push_back(std::shared_ptr<T_Part>(part));
+            return part;
+        }
 
         // Seeds the combustion's cycle-to-cycle variation (each cylinder gets its own stream).
         void setRandomSeed(uint32_t seed);
@@ -187,6 +195,7 @@ class Engine : public Part {
 
         Throttle *m_throttle;
         std::vector<Function *> m_ownedFunctions;
+        std::vector<std::shared_ptr<void>> m_ownedParts;  // each deleted as what it was made
 
         double m_throttleValue;
         double m_displacement;

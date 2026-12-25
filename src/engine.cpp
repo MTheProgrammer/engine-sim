@@ -5,6 +5,7 @@
 #include "../include/fuel.h"
 #include "../include/piston_engine_simulator.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <assert.h>
@@ -128,6 +129,7 @@ void Engine::destroy() {
         delete function;
     }
     m_ownedFunctions.clear();
+    m_ownedParts.clear();
 
     if (m_throttle != nullptr) delete m_throttle;
     m_crankshafts.clear();

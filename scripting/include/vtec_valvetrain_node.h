@@ -17,13 +17,13 @@ namespace es_script {
         virtual Valvetrain *generate(
             EngineContext *context,
             Crankshaft *crank) override {
-            VtecValvetrain *valvetrain = new VtecValvetrain;
+            VtecValvetrain *valvetrain = context->getEngine()->own(new VtecValvetrain);
 
             Camshaft
-                *intakeCam = new Camshaft(),
-                *exhaustCam = new Camshaft(),
-                *vtecIntakeCam = new Camshaft(),
-                *vtecExhaustCam = new Camshaft();
+                *intakeCam = context->getEngine()->own(new Camshaft()),
+                *exhaustCam = context->getEngine()->own(new Camshaft()),
+                *vtecIntakeCam = context->getEngine()->own(new Camshaft()),
+                *vtecExhaustCam = context->getEngine()->own(new Camshaft());
 
             m_intakeCamshaft->generate(intakeCam, crank, context);
             m_exhaustCamshaft->generate(exhaustCam, crank, context);

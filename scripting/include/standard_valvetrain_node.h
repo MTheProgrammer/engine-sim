@@ -18,11 +18,11 @@ namespace es_script {
             EngineContext *context,
             Crankshaft *crank) override
         {
-            StandardValvetrain *valvetrain = new StandardValvetrain;
+            StandardValvetrain *valvetrain = context->getEngine()->own(new StandardValvetrain);
 
             Camshaft
-                *intakeCam = new Camshaft(),
-                *exhaustCam = new Camshaft();
+                *intakeCam = context->getEngine()->own(new Camshaft()),
+                *exhaustCam = context->getEngine()->own(new Camshaft());
 
             m_intakeCamshaft->generate(intakeCam, crank, context);
             m_exhaustCamshaft->generate(exhaustCam, crank, context);

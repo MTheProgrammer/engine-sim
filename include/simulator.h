@@ -11,6 +11,7 @@
 #include "vehicle_drag_constraint.h"
 #include "delay_filter.h"
 
+#include <memory>
 #include <chrono>
 #include <vector>
 
@@ -88,6 +89,8 @@ protected:
     virtual void simulationFrequencyChanged() {}
 
     atg_scs::RigidBodySystem *m_system;
+    std::unique_ptr<atg_scs::SleSolver> m_sleSolver;  // the system's, which does not own them
+    std::unique_ptr<atg_scs::OdeSolver> m_odeSolver;
 
     // What is being simulated (loadSimulation); not owned.
     Engine *m_engine;
