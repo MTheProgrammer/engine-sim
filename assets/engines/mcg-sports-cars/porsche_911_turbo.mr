@@ -173,6 +173,7 @@ public node porsche_911_turbo_f6 {
         name: "911 Turbo 3.6 F6 twin turbo",
         // Timing drive: a gear from the crankshaft to the intermediate shaft (jalopnik.com on the Mezger engine),
         // then chains. Level and teeth are estimates.
+        timing_drive: "chain",
         timing_volume: 1.5,
         starter_torque: 150 * units.lb_ft,
         starter_speed: 300 * units.rpm,

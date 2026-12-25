@@ -147,6 +147,7 @@ public node ls_v8 {
     engine engine(
         name: "GM LS",
         // Timing drive: a chain, faint: the default timing_volume and timing_teeth (estimates).
+        timing_drive: "chain",
         starter_torque: 200 * units.lb_ft,
         starter_speed: 200 * units.rpm,
         redline: 6500 * units.rpm,

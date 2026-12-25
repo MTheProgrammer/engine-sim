@@ -15,6 +15,7 @@ public node honda_trx520 {
     engine engine(
         name: "Honda TRX520 (ATV)",
         // Timing drive: a chain, faint: the default timing_volume and timing_teeth (estimates).
+        timing_drive: "chain",
         starter_torque: 50 * units.lb_ft,
         starter_speed: 500 * units.rpm,
         redline: 5000 * units.rpm,

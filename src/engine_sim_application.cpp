@@ -8,6 +8,10 @@
 #include "../include/crankshaft_object.h"
 #include "../include/cylinder_bank_object.h"
 #include "../include/cylinder_head_object.h"
+#include "../include/injection_pump_object.h"
+#include "../include/pipes_object.h"
+#include "../include/timing_drive_object.h"
+#include "../include/turbocharger_object.h"
 #include "../include/ui_button.h"
 #include "../include/combustion_chamber_object.h"
 #include "../include/csv_io.h"
@@ -653,6 +657,17 @@ void EngineSimApplication::configure(const ApplicationSettings &settings) {
 }
 
 void EngineSimApplication::createObjects(Engine *engine) {
+    // First: what is drawn behind the engine has to be drawn before it.
+    m_layout = std::make_unique<EngineLayout>(engine);
+    AccessoryObject *const accessories[] = {
+        new TurbochargerObject, new PipesObject, new InjectionPumpObject, new TimingDriveObject };
+    for (AccessoryObject *object : accessories) {
+        object->initialize(this);
+        object->m_engine = engine;
+        object->m_layout = m_layout.get();
+        m_objects.push_back(object);
+    }
+
     for (int i = 0; i < engine->getCylinderCount(); ++i) {
         ConnectingRodObject *rodObject = new ConnectingRodObject;
         rodObject->initialize(this);
@@ -699,6 +714,7 @@ void EngineSimApplication::destroyObjects() {
     }
 
     m_objects.clear();
+    m_layout.reset();
 }
 
 const SimulationObject::ViewParameters &
@@ -924,6 +940,12 @@ void EngineSimApplication::processEngineInput() {
             setViewLayer(getViewParameters().Layer0 - 1);
 
         m_infoCluster->setLogMessage("[,] - Set render layer to " + std::to_string(getViewParameters().Layer0));
+    }
+
+    if (m_engine.ProcessKeyDown(ysKey::Code::N9)) {
+        m_showAccessories = !m_showAccessories;
+        m_infoCluster->setLogMessage(std::string("[9] - Timing drive, pipes, turbos, injection pump ")
+            + (m_showAccessories ? "shown" : "hidden"));
     }
 
     if (m_engine.ProcessKeyDown(ysKey::Code::D)) {

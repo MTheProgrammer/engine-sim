@@ -4,6 +4,7 @@
 
 #include "headless_run.h"
 
+#include "engine_layout.h"
 #include "piston_engine_simulator.h"
 
 #include <algorithm>
@@ -448,6 +449,40 @@ TEST(HeadlessTests, AScriptSetsTheTimingDrive) {
     EXPECT_EQ(r.engine()->getTimingTeeth(), 34);
 }
 
+TEST(HeadlessTests, AScriptNamesTheTimingDrive) {
+    headless::Run r;
+    loadChanged(&r, "name: \"GM LS\",", " timing_teeth: 34,");
+    ASSERT_NE(r.engine(), nullptr);
+    EXPECT_EQ(r.engine()->getTimingDrive(), Engine::TimingDrive::Chain);
+    load(&r, "engines/diesel/02_i6_59_truck.mr");
+    EXPECT_EQ(r.engine()->getTimingDrive(), Engine::TimingDrive::Gears);
+    load(&r, "engines/atg-video-2/03_2jz.mr");
+    EXPECT_EQ(r.engine()->getTimingDrive(), Engine::TimingDrive::Belt);
+}
+
+TEST(HeadlessTests, GearsMesh) {
+    // Where they touch, one has a tooth and the other a gap, wherever the crankshaft is.
+    const auto tooth = [](const EngineLayout::Gear &g, double at, double crank) {
+        const double x = (at - g.angle(crank)) * g.teeth / (2 * constants::pi);
+        return x - std::floor(x);
+    };
+    EngineLayout::Gear pinion;
+    pinion.radius = 0.02;
+    pinion.teeth = 21;
+    const double at = 0.7;
+    const EngineLayout::Vec way = { std::cos(at), std::sin(at) };
+    const EngineLayout::Gear wheel = EngineLayout::mesh(pinion, way * 0.05, 0.03, 32);
+    const EngineLayout::Gear ring = EngineLayout::meshRing(wheel, EngineLayout::Vec(), 0.08, 84);
+    EXPECT_NEAR(wheel.ratio, -21.0 / 32, 1E-12);
+    EXPECT_NEAR(ring.ratio, -21.0 / 84, 1E-12);
+    for (double crank = 0; crank < 7; crank += 0.13) {
+        double sum = tooth(pinion, at, crank) + tooth(wheel, at + constants::pi, crank);
+        EXPECT_NEAR(sum - std::floor(sum), 0.5, 1E-6);
+        const double apart = tooth(ring, at, crank) - tooth(wheel, at, crank);
+        EXPECT_NEAR(apart - std::floor(apart), 0.5, 1E-6);
+    }
+}
+
 TEST(HeadlessTests, TheTimingDriveDoesNotWhistle) {
     // How far the drive's tone, at 21 x crank speed, is above the sound around it (dB) as the EJ25 pulls from 5600 to
     // 6500 rpm. At ten times the volume, as it once was, it passed for a turbocharger.
@@ -580,6 +615,48 @@ class BundledEngines : public ::testing::TestWithParam<std::string> {};
 TEST_P(BundledEngines, Loads) {
     headless::Run r;
     load(&r, GetParam());
+}
+
+TEST_P(BundledEngines, HaveALayoutToDraw) {
+    using Vec = EngineLayout::Vec;
+    headless::Run r;
+    load(&r, GetParam());
+    ASSERT_NE(r.engine(), nullptr);
+    const EngineLayout layout(r.engine());
+    const auto check = [](const EngineLayout::Path &path, size_t least) {
+        EXPECT_GE(path.size(), least);
+        for (const Vec &p : path) {
+            ASSERT_TRUE(std::isfinite(p.x) && std::isfinite(p.y));
+            ASSERT_LT(p.length(), 2.0);
+        }
+    };
+    ASSERT_EQ(layout.getBanks().size(), static_cast<size_t>(r.engine()->getCylinderBankCount()));
+    for (const EngineLayout::Bank &bank : layout.getBanks()) {
+        check(bank.runner, 2);
+        check(bank.header, 2);
+        check(bank.tailpipe, layout.isRadial() ? 0 : 2);
+        check(bank.chargePipe, layout.isRadial() ? 0 : 2);
+    }
+
+    // Belts and chains touch every sprocket; the camshafts and the pump turn at half the crankshaft's speed.
+    const bool gears = r.engine()->getTimingDrive() == Engine::TimingDrive::Gears;
+    EXPECT_EQ(layout.getGears().empty(), !gears);
+    EXPECT_EQ(layout.getLoops().size(), gears ? 0 : layout.getBanks().size());
+    for (const EngineLayout::Loop &loop : layout.getLoops()) {
+        check(loop.path, 3);
+        for (const EngineLayout::Gear &sprocket : loop.sprockets) {
+            double nearest = 1E9;
+            for (const Vec &p : loop.path) nearest = std::min(nearest, std::fabs((p - sprocket.center).length() - sprocket.radius));
+            EXPECT_LT(nearest, 1E-3);
+        }
+    }
+    if (gears && !layout.isRadial()) {
+        EXPECT_NEAR(layout.getGears().back().ratio, 0.5, 1E-9);
+    }
+    EXPECT_EQ(layout.hasPump(), r.engine()->isCompressionIgnition());
+    if (layout.hasPump()) {
+        EXPECT_NEAR(layout.getPump().ratio, 0.5, 1E-9);
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(Scripts, BundledEngines, ::testing::ValuesIn(bundledEngines()),

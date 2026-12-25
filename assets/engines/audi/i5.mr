@@ -74,6 +74,7 @@ public node audi_i5_2_2L {
         name: "Audi 2.2 inline 5",
         // Timing drive: a toothed belt, almost silent. 26 teeth: a part for the Audi 100 and 80 (Topran 100 642),
         // not confirmed for this engine. The level is an estimate.
+        timing_drive: "belt",
         timing_volume: 0.1,
         timing_teeth: 26,
         starter_torque: 200 * units.lb_ft,

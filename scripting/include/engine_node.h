@@ -192,6 +192,7 @@ namespace es_script {
             addInput("mechanical_volume", &m_parameters.initialMechanicalVolume);
             addInput("timing_volume", &m_parameters.initialTimingVolume);
             addInput("timing_teeth", &m_parameters.timingTeeth);
+            addInput("timing_drive", &m_timingDrive);
             addInput("intake_volume", &m_parameters.initialIntakeVolume);
             addInput("pipe_volume", &m_parameters.initialPipeVolume);
 
@@ -203,6 +204,11 @@ namespace es_script {
 
             // Read inputs
             readAllInputs();
+
+            if (m_timingDrive == "belt") m_parameters.timingDrive = Engine::TimingDrive::Belt;
+            else if (m_timingDrive == "chain") m_parameters.timingDrive = Engine::TimingDrive::Chain;
+            else if (m_timingDrive == "gears") m_parameters.timingDrive = Engine::TimingDrive::Gears;
+            else throwError("timing_drive is \"belt\", \"chain\" or \"gears\", not \"" + m_timingDrive + "\"");
         }
 
         ThrottleNode *m_throttle = nullptr;
@@ -210,6 +216,7 @@ namespace es_script {
         FuelNode *m_fuel = nullptr;
 
         Engine::Parameters m_parameters;
+        std::string m_timingDrive = "chain";
         std::vector<CrankshaftNode *> m_crankshafts;
         std::vector<CylinderBankNode *> m_cylinderBanks;
     };

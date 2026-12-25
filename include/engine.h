@@ -26,6 +26,9 @@ class Vehicle;
 class Transmission;
 class Engine : public Part {
     public:
+        // What turns the camshafts. Only drawn: its sound is the timing volume's and teeth's.
+        enum class TimingDrive { Belt, Chain, Gears };
+
         struct Parameters {
             int cylinderBanks;
             int cylinderCount;
@@ -58,6 +61,7 @@ class Engine : public Part {
             double initialIntakeVolume = 1.0;
             double initialPipeVolume = 1.0;
             int timingTeeth = 21;  // of the timing drive's sprocket or gear on the crankshaft
+            TimingDrive timingDrive = TimingDrive::Chain;
         };
 
     public:
@@ -147,6 +151,7 @@ class Engine : public Part {
         double getInitialIntakeVolume() const { return m_initialIntakeVolume; }
         double getInitialPipeVolume() const { return m_initialPipeVolume; }
         int getTimingTeeth() const { return m_timingTeeth; }
+        TimingDrive getTimingDrive() const { return m_timingDrive; }
 
         virtual Simulator *createSimulator(Vehicle *vehicle, Transmission *transmission);
 
@@ -187,6 +192,7 @@ class Engine : public Part {
         double m_initialIntakeVolume;
         double m_initialPipeVolume;
         int m_timingTeeth;
+        TimingDrive m_timingDrive;
 
         mutable std::vector<ExhaustSystem> m_exhaustSystems;
         int m_exhaustSystemCount;

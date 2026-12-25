@@ -41,6 +41,7 @@ Engine::Engine() {
     m_initialIntakeVolume = 1.0;
     m_initialPipeVolume = 1.0;
     m_timingTeeth = 21;
+    m_timingDrive = TimingDrive::Chain;
 }
 
 Engine::~Engine() {
@@ -72,6 +73,7 @@ void Engine::initialize(const Parameters &params) {
     m_initialIntakeVolume = params.initialIntakeVolume;
     m_initialPipeVolume = params.initialPipeVolume;
     m_timingTeeth = params.timingTeeth;
+    m_timingDrive = params.timingDrive;
 
     m_crankshafts = std::vector<Crankshaft>(m_crankshaftCount);
     m_cylinderBanks = std::vector<CylinderBank>(m_cylinderBankCount);

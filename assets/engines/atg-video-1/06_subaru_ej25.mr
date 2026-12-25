@@ -119,6 +119,7 @@ public node subaru_ej25 {
     engine engine(
         name: "Subaru EJ25",
         // Timing drive: a toothed belt, almost silent (the level is an estimate).
+        timing_drive: "belt",
         timing_volume: 0.1,
         starter_torque: 70 * units.lb_ft,
         starter_speed: 500 * units.rpm,

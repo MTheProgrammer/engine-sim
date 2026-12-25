@@ -140,6 +140,7 @@ private node _engine => __engine_sim__engine {
     input mechanical_volume [float];
     input timing_volume [float];
     input timing_teeth [int];
+    input timing_drive [string];
     input intake_volume [float];
     input pipe_volume [float];
 
@@ -171,6 +172,7 @@ public node engine {
     input mechanical_volume: 1.0;               // valves closing, pistons slapping, the timing drive
     input timing_volume: 1.0;                   // the timing drive alone. 1: a chain, faint; a belt less, gears more
     input timing_teeth: 21;                     // on the crankshaft (1 to 200): its tone is at teeth x crank speed
+    input timing_drive: "chain";                // "belt", "chain" or "gears": how it is drawn
     input intake_volume: 1.0;
     input pipe_volume: 1.0;                     // the pressure waves in the exhaust pipes, beside its impulse response
 
@@ -197,6 +199,7 @@ public node engine {
             mechanical_volume: mechanical_volume,
             timing_volume: timing_volume,
             timing_teeth: timing_teeth,
+            timing_drive: timing_drive,
             intake_volume: intake_volume,
             pipe_volume: pipe_volume
         );
