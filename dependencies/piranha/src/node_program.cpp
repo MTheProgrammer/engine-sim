@@ -135,6 +135,13 @@ void piranha::NodeProgram::optimize() {
 
     m_nodeCache.resize(newNodeCount);
 
+    m_nodePositions.clear();
+    m_nodeIndex.clear();
+    for (int i = 0; i < newNodeCount; ++i) {
+        m_nodePositions.emplace(m_nodeCache[i], i);
+        indexNode(m_nodeCache[i]);
+    }
+
     m_topLevelContainer.prune();
 }
 

@@ -7,6 +7,8 @@
 
 #include <piranha/include/ir_context_tree.h>
 #include <piranha/include/ir_node.h>
+#include <piranha/include/language_rules.h>
+#include <piranha/include/node_program.h>
 #include <piranha/include/pkey_value_lookup.h>
 
 #include <filesystem>
@@ -71,4 +73,33 @@ TEST(CompilerTests, ContextsAreFoundByTheirWholeChain) {
     table.destroy();
     root.free();
     otherRoot.free();
+}
+
+TEST(CompilerTests, NodesAreFoundAfterOptimizing) {
+    struct Rules : piranha::LanguageRules { void registerBuiltinNodeTypes() override {} } rules;
+    struct Actionless : piranha::NodeContainer { Actionless() { addFlag(piranha::Node::META_ACTIONLESS); } };
+
+    piranha::IrCompilationUnit unit;
+    unit.setRules(&rules);
+    piranha::NodeProgram program;
+    program.setRootUnit(&unit);
+
+    // The optimizer drops the first node, so that the others move. The program frees its nodes.
+    piranha::IrNode definitions[3];
+    piranha::IrContextTree root(nullptr);
+    piranha::Node *nodes[] = {new Actionless, new piranha::Node, new piranha::Node};
+    for (int i = 0; i < 3; ++i) {
+        nodes[i]->setIrStructure(&definitions[i]);
+        nodes[i]->setIrContext(&root);
+        program.addNode(nodes[i]);
+        program.getTopLevelContainer()->addNode(nodes[i]);
+    }
+
+    program.optimize();
+    ASSERT_EQ(program.getNodeCount(), 2);
+    EXPECT_EQ(program.getCachedInstance(&definitions[0], &root), nullptr);
+    EXPECT_EQ(program.getCachedInstance(&definitions[1], &root), nodes[1]);
+    EXPECT_EQ(program.getCachedInstance(&definitions[2], &root), nodes[2]);
+
+    program.free();
 }
