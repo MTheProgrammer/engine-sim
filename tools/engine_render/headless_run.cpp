@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <random>
 #include <fstream>
 
 namespace headless {
@@ -84,9 +85,12 @@ bool Run::load(const std::string &script, const std::string &esDir, const std::s
 
     // A main script that imports the engine and runs its `main` node.
     namespace fs = std::filesystem;
-    const fs::path work = fs::temp_directory_path() / ("engine_sim_headless_"
-        + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    fs::create_directories(work);
+    // A folder of its own: runs started together (parallel tests) must not write each other's script.
+    std::random_device random;
+    fs::path work;
+    do {
+        work = fs::temp_directory_path() / ("engine_sim_headless_" + std::to_string(random()) + std::to_string(random()));
+    } while (!fs::create_directory(work));
     const fs::path mainPath = work / "main.mr", logPath = work / "error_log.log";
     {
         std::ofstream m(mainPath);
