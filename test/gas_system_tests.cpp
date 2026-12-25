@@ -862,3 +862,24 @@ TEST(GasSystemTests, TransferConservesMassEnergyAndMomentum) {
         }
     }
 }
+
+TEST(GasSystemTests, GasIsSlowedToTheSpeedOfSound) {
+    struct Gas : GasSystem { using GasSystem::m_state; };
+    for (const int degreesOfFreedom : { 3, 5 }) {
+        for (const double mach : { 0.99, 1.01, 1.5, 3.0 }) {
+            Gas gas;
+            gas.initialize(units::pressure(2.0, units::atm), units::volume(200, units::cc), units::celcius(500.0),
+                GasSystem::Mix(), degreesOfFreedom);
+            const double sound = gas.c();
+            gas.m_state.momentum[0] = 0.6 * mach * sound * gas.mass();
+            gas.m_state.momentum[1] = -0.8 * mach * sound * gas.mass();
+            const double energy = gas.totalEnergy();
+            gas.dissipateExcessVelocity();
+
+            const double speed = std::hypot(gas.velocity_x(), gas.velocity_y());
+            EXPECT_NEAR(speed, std::min(mach, 1.0) * sound, 1E-9 * sound) << "Mach " << mach << ", " << degreesOfFreedom;
+            EXPECT_NEAR(gas.velocity_y() / gas.velocity_x(), -0.8 / 0.6, 1E-9);
+            EXPECT_NEAR(gas.totalEnergy(), energy, 1E-9 * energy);
+        }
+    }
+}
