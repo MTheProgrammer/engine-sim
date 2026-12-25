@@ -519,9 +519,19 @@ void GasSystem::transfer(GasSystem *to, double n) {
     n = std::min(n, 0.9 * m_state.n_mol);
     if (n <= 0) return;
 
+    const double bulk_E_k_0 = bulkKineticEnergy() + to->bulkKineticEnergy();
+    const double fraction = n / m_state.n_mol;
     const double energy = kineticEnergyPerMol();
     to->gainN(n, energy, mix());
     loseN(n, energy);
+
+    // The gas takes its momentum along. What the two lose in bulk motion as they mix is heat.
+    for (int i = 0; i < 2; ++i) {
+        const double momentum = fraction * m_state.momentum[i];
+        m_state.momentum[i] -= momentum;
+        to->m_state.momentum[i] += momentum;
+    }
+    to->m_state.E_k += bulk_E_k_0 - (bulkKineticEnergy() + to->bulkKineticEnergy());
 }
 
 double GasSystem::flow(double k_flow, double dt, double P_env, double T_env, const Mix &mix) {
