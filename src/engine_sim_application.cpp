@@ -184,6 +184,9 @@ bool EngineSimApplication::initialize(const Options &options) {
         return false;
     }
 
+    // A display that sleeps would never let a frame of a hidden run end: paced by the clock instead (run()).
+    if (options.hidden) SDL_GL_SetSwapInterval(0);
+
     m_engine.GetDevice()->CreateSubRenderTarget(
         &m_mainRenderTarget,
         m_engine.GetScreenRenderTarget(),
@@ -478,6 +481,7 @@ void EngineSimApplication::run() {
         }
 
         m_engine.EndFrame();
+        if (m_options.hidden) SDL_Delay(16);
 
         if (!capture.empty()) {
             SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormatFrom(
