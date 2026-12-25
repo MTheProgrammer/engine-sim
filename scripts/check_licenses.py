@@ -41,7 +41,7 @@ HEAD_LINES = 60
 SANITIZER_RUNTIME = re.compile(r'^lib(clang_rt\.|asan|ubsan|tsan|lsan)')
 SYSTEM_LIBS = re.compile(r'^(/usr/lib/|/System/|/lib/|/lib64/|/usr/lib64/|/usr/lib/x86_64-linux-gnu/|'
                          r'/usr/lib/aarch64-linux-gnu/|linux-vdso|/lib/ld-linux)')
-LINUX_SYSTEM_NAMES = re.compile(r'^(libc|libm|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libc\+\+|libc\+\+abi|libunwind|'
+LINUX_SYSTEM_NAMES = re.compile(r'^(libc|libm|libresolv|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libc\+\+|libc\+\+abi|libunwind|'
                                 r'ld-linux|linux-vdso|libvulkan|libX|libxcb|libwayland|libasound|libpulse|libudev|'
                                 r'libdbus|libGL|libEGL|libdecor)')
 

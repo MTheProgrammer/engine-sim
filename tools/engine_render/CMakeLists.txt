@@ -29,6 +29,13 @@ endif ()
 
 find_package(BISON 3.2 REQUIRED)
 find_package(FLEX REQUIRED)
+if (NOT FLEX_INCLUDE_DIR)
+    # FlexLexer.h beside the executable: winflexbison, unpacked or from Chocolatey (whose bin/ holds only a launcher)
+    get_filename_component(FLEX_FOLDER ${FLEX_EXECUTABLE} DIRECTORY)
+    find_path(FLEX_INCLUDE_DIR FlexLexer.h REQUIRED
+        HINTS ${FLEX_FOLDER} ${FLEX_FOLDER}/../lib/winflexbison3/tools ${FLEX_FOLDER}/../lib/winflexbison/tools)
+    set(FLEX_INCLUDE_DIRS ${FLEX_INCLUDE_DIR})
+endif ()
 set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
 file(MAKE_DIRECTORY ${GEN})
 BISON_TARGET(piranha_parser ${SUB}/piranha/flex-bison/specification.y ${GEN}/parser.auto.cpp
@@ -67,6 +74,7 @@ endif ()
 find_package(Threads REQUIRED)
 target_link_libraries(engine_sim_headless PUBLIC Threads::Threads)
 if (APPLE)
+    target_include_directories(engine_sim_headless SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/shim/macos)  # malloc.h
     target_link_libraries(engine_sim_headless PUBLIC "-framework Accelerate")  # ConvolutionFilter's FFT path
 endif ()
 

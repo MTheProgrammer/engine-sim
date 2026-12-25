@@ -6,6 +6,7 @@
 #include "../include/engine_sim_application.h"
 #include "../include/ui_utilities.h"
 
+#include <algorithm>
 #include <sstream>
 
 #undef min
