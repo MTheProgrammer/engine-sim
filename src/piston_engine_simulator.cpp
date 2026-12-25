@@ -252,6 +252,54 @@ void PistonEngineSimulator::initializePipes() {
     }
 }
 
+// Two impacts, each when it happens in the simulated engine:
+//   - a valve meeting its seat, as hard as it still falls when it is almost shut;
+//   - the piston's slap. The slanted rod presses it to one side of the cylinder while the gas pushes it down, to the
+//     other once the rod has passed the axis. It crosses the clearance under a force that grows from zero at a
+//     steady rate F', in the time t of clearance = F' t^3 / 6m, and lands at F' t^2 / 2m.
+void PistonEngineSimulator::addImpacts(int cylinder, EngineNoiseInput *noise) {
+    constexpr double AlmostShut = units::distance(0.1, units::mm);
+    constexpr double Clearance = units::distance(0.04, units::mm);
+    constexpr double HardSeating = 1.0 * units::m / units::sec;
+    constexpr double HardSlap = 0.25 * units::kg * units::m / units::sec;
+    constexpr double Variation = 0.3;                       // from one impact to the next
+    constexpr double ReferenceStep = 1.0E-4 * units::sec;   // an impact lasts one step: its area stays
+
+    const double timestep = getTimestep();
+    const int place = cylinder % EngineNoiseInput::Places;
+    Piston *piston = m_engine->getPiston(cylinder);
+    const CylinderBank *bank = piston->getCylinderBank();
+    CylinderHead *head = m_engine->getHead(bank->getIndex());
+    Impacts &last = m_impacts[static_cast<size_t>(cylinder)];
+    const auto impact = [&](double strength) {
+        return static_cast<float>(
+            strength * (1 + Variation * m_impactNoise.bipolar()) * ReferenceStep / timestep);
+    };
+
+    const auto valve = [&](double lift, double *lastLift) {
+        if (*lastLift > AlmostShut && lift <= AlmostShut) {
+            noise->valves[place] += impact((*lastLift - lift) / timestep / HardSeating);
+        }
+        *lastLift = lift;
+    };
+    valve(head->intakeValveLift(piston->getCylinderIndex()), &last.intakeLift);
+    valve(head->exhaustValveLift(piston->getCylinderIndex()), &last.exhaustLift);
+
+    ConnectingRod *rod = piston->getRod();
+    double x0, y0, x1, y1;
+    rod->m_body.localToWorld(0, rod->getBigEndLocal(), &x0, &y0);
+    rod->m_body.localToWorld(0, rod->getLittleEndLocal(), &x1, &y1);
+    const double slant = ((x1 - x0) * bank->getDy() - (y1 - y0) * bank->getDx()) / rod->getLength();
+    const double gauge = m_engine->getChamber(cylinder)->m_system.pressure() - units::pressure(1.0, units::atm);
+    const double sideForce = gauge * bank->boreSurfaceArea() * slant;
+    if (sideForce * last.sideForce < 0) {
+        const double rate = std::abs(sideForce - last.sideForce) / timestep;
+        const double time = std::cbrt(6 * piston->getMass() * Clearance / rate);
+        noise->pistons[place] += impact(rate * time * time / 2 / HardSlap);
+    }
+    last.sideForce = sideForce;
+}
+
 double PistonEngineSimulator::exhaustGain(int cylinder) const {
     const Piston *piston = m_engine->getPiston(cylinder);
     CylinderHead *head = m_engine->getHead(piston->getCylinderBank()->getIndex());
@@ -319,6 +367,7 @@ void PistonEngineSimulator::placeAndInitialize() {
         );
     }
     initializeDelayFilters();
+    m_impacts.assign(static_cast<size_t>(cylinderCount), Impacts());
 
     m_engine->getIgnitionModule()->reset();
 
@@ -470,6 +519,7 @@ void PistonEngineSimulator::destroy() {
     m_turboControls.clear();
     m_pipes.clear();
     m_pipeSamples.clear();
+    m_impacts.clear();
 
     Simulator::destroy();  // the system itself, the synthesizer and the dyno samples
 }
@@ -549,6 +599,8 @@ void PistonEngineSimulator::writeToSynthesizer() {
         }
         noise.induction = static_cast<float>((m_airFlow[1] - lastAirFlow) / timestep / PerMillisecond);
         noise.airFlow = static_cast<float>(m_airFlow[1]);
+        for (int i = 0; i < cylinderCount; ++i) addImpacts(i, &noise);
+        noise.speed = static_cast<float>(m_engine->getSpeed() / (2 * constants::pi));
     }
     std::copy(std::begin(gasPressure), std::end(gasPressure), m_lastGasPressure);
     m_gasPressureKnown = true;

@@ -1,7 +1,7 @@
 // Headless renderer: an engine script through the simulator and synthesizer, to a WAV file.
 //
 //   engine_render <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]
-//                 [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V] [--pipe V]
+//                 [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--intake V] [--pipe V]
 //                 [--sources PREFIX]
 //
 // --sources also writes PREFIX_exhaust.wav, PREFIX_intake.wav and PREFIX_engine.wav (Synthesizer::AudioSources).
@@ -30,7 +30,8 @@
 
 int main(int argc, char **argv) {
     const char *usage = "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]\n"
-        "    [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V] [--pipe V] [--sources PREFIX]\n";
+        "    [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--intake V] [--pipe V]\n"
+        "    [--sources PREFIX]\n";
     if (argc < 3) {
         std::fprintf(stderr, usage, argv[0]);
         return 2;
@@ -42,7 +43,7 @@ int main(int argc, char **argv) {
     using Audio = Synthesizer::AudioParameters;
     const struct { const char *name; float Audio::*parameter; } audioOptions[] = {
         {"--volume", &Audio::volume}, {"--leveling", &Audio::leveling}, {"--muffling", &Audio::turboMuffling},
-        {"--block", &Audio::blockVolume}, {"--intake", &Audio::intakeVolume},
+        {"--block", &Audio::blockVolume}, {"--mechanical", &Audio::mechanicalVolume}, {"--intake", &Audio::intakeVolume},
         {"--pipe", &Audio::pipeVolume},
     };
     std::vector<std::pair<float Audio::*, float>> overrides;

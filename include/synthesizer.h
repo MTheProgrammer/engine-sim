@@ -40,6 +40,7 @@ class Synthesizer {
             float leveling = 0.75f;      // 1: the exhaust is as loud at idle as at full load, 0: as simulated
             float turboMuffling = 1.0f;  // of what a turbine takes from its exhaust's sound (setExhaust)
             float blockVolume = 1.0f;    // combustion noise
+            float mechanicalVolume = 1.0f;  // valves, piston slap, the timing drive
             float intakeVolume = 1.0f;
             float pipeVolume = 1.0f;     // of the exhaust pipes' waves, which the impulse response doesn't filter
             // The input low-pass (was a hard-coded 1900 Hz): what passes of the simulated exhaust
@@ -64,7 +65,7 @@ class Synthesizer {
             int16_t *mix = nullptr;
             int16_t *exhaust = nullptr;  // through its muffler, its pipes, the crackle, wastegates
             int16_t *intake = nullptr;   // the air drawn; the turbochargers' whine and blow-off
-            int16_t *engine = nullptr;   // the block: combustion noise
+            int16_t *engine = nullptr;   // the block: combustion and mechanical noise
         };
 
     public:

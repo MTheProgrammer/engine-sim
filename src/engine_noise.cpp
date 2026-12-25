@@ -1,5 +1,7 @@
 #include "../include/engine_noise.h"
 
+#include "../include/constants.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -24,6 +26,22 @@ namespace {
     constexpr double kBayTimes[EngineNoise::BayReflections] = { 1.3E-3, 2.9E-3, 4.7E-3, 7.9E-3 };
     constexpr float kBayReturn = 0.55f;
     constexpr float kBayShare = 0.6f;
+
+    // Mechanical noise: its modes, relative to the block's loudest, and their damping. Pistons ring the lower ones,
+    // valves the higher; each kind weaker the further from its own (by this power).
+    constexpr double kLowestMechanicalMode = 0.5, kHighestMechanicalMode = 5.5;
+    constexpr float kLeastMechanicalQ = 2.5f, kMostMechanicalQ = 9.0f;
+    constexpr double kPistonMode = 0.9, kValveMode = 3.0, kTimingMode = 1.6;
+    constexpr double kMechanicalFalloff = 1.3;
+
+    // Levels: output per unit of input. The timing drive's grows with the engine's speed: this much at the reference
+    // speed (revolutions per second), by this power.
+    constexpr float kValveGain = 2.5f;
+    constexpr float kPistonGain = 2.5f;
+    constexpr float kTimingGain = 0.2f;
+    constexpr float kTimingReference = 50.0f;
+    constexpr float kTimingPower = 1.5f;
+    constexpr float kTimingRoughness = 0.6f;  // the share of noise in the meshing of a tooth
 
     // A pipe open at its mouth, closed by the valves: quarter-wave resonances, the odd multiples of the first.
     constexpr double kSpeedOfSound = 343.0;
@@ -78,10 +96,8 @@ void EngineNoise::initialize(const Parameters &params, double sampleRate, uint32
         m_blockLowPass[i] = TurboSound::Biquad();
         m_blockLowPass[i].lowPass(kBlockLowPass, 0.7f, rate);
     }
-    for (int i = 0; i < BayReflections; ++i) {
-        m_bay[i].line.assign(static_cast<size_t>(kBayTimes[i] * sampleRate) + 1, 0.0f);
-        m_bay[i].at = 0;
-    }
+    m_blockBay.initialize(sampleRate);
+    m_mechanicalBay.initialize(sampleRate);
 
     m_turbulenceRise = static_cast<float>(1 - std::exp(-1.0 / (kTurbulenceRise * sampleRate)));
     m_turbulenceDecay = static_cast<float>(1 - std::exp(-1.0 / (kTurbulenceTime * sampleRate)));
@@ -92,6 +108,45 @@ void EngineNoise::initialize(const Parameters &params, double sampleRate, uint32
 
     m_rush = TurboSound::Biquad();
     m_rush.bandPass(kRushFrequency, 0.5f, rate);
+
+    m_sampleRate = sampleRate;
+    m_revolution = 0;
+    m_mechanicalNoise.setSeed(seed + 1000);
+    for (float &strength : m_toothStrength) strength = static_cast<float>(1.0 + 0.5 * m_mechanicalNoise.bipolar());
+    for (int i = 0; i < MechanicalModes; ++i) {
+        const double place = (i + 0.5 + 0.45 * m_mechanicalNoise.bipolar()) / MechanicalModes;
+        const double mode = kLowestMechanicalMode * std::pow(kHighestMechanicalMode / kLowestMechanicalMode, place);
+        const float q = kLeastMechanicalQ
+            + (kMostMechanicalQ - kLeastMechanicalQ) * static_cast<float>(m_mechanicalNoise.uniform());
+        m_mechanical[i] = TurboSound::Biquad();
+        m_mechanical[i].bandPass(static_cast<float>(std::min(block * mode, 0.45 * sampleRate)), q, rate);
+
+        const auto weight = [&](double own) {
+            const double strength = std::pow(std::min(mode / own, own / mode), kMechanicalFalloff);
+            return static_cast<float>(strength * 1.7 * m_mechanicalNoise.bipolar());
+        };
+        for (float &w : m_valveWeights[i]) w = weight(kValveMode);
+        for (float &w : m_pistonWeights[i]) w = weight(kPistonMode);
+        m_timingWeights[i] = weight(kTimingMode);
+    }
+}
+
+void EngineNoise::Bay::initialize(double sampleRate) {
+    for (int i = 0; i < BayReflections; ++i) {
+        m_reflections[i].line.assign(static_cast<size_t>(kBayTimes[i] * sampleRate) + 1, 0.0f);
+        m_reflections[i].at = 0;
+    }
+}
+
+float EngineNoise::Bay::f(float direct) {
+    float scattered = direct;
+    for (Reflection &r : m_reflections) {
+        const float late = r.line[r.at], in = scattered + kBayReturn * late;
+        r.line[r.at] = in;
+        r.at = (r.at + 1) % r.line.size();
+        scattered = late - kBayReturn * in;
+    }
+    return (1 - kBayShare) * direct + kBayShare * scattered;
 }
 
 float EngineNoise::noise() {
@@ -126,15 +181,33 @@ EngineNoise::Output EngineNoise::render(const EngineNoiseInput &input) {
         pipe += kPipeWeights[i] * m_pipe[i].f(induction);
     }
 
-    float scattered = output.block;
-    for (Reflection &r : m_bay) {
-        const float late = r.line[r.at], in = scattered + kBayReturn * late;
-        r.line[r.at] = in;
-        r.at = (r.at + 1) % r.line.size();
-        scattered = late - kBayReturn * in;
-    }
-    output.block = kBlockGain * ((1 - kBayShare) * output.block + kBayShare * scattered);
+    output.block = kBlockGain * m_blockBay.f(output.block);
+    output.mechanical = renderMechanical(input);
 
     output.intake = kIntakeGain * pipe + kRushGain * std::fabs(input.airFlow) * m_flowScale * m_rush.f(noise());
     return output;
+}
+
+float EngineNoise::renderMechanical(const EngineNoiseInput &input) {
+    // The timing drive: a push from each tooth as it meshes.
+    const float speed = std::fabs(input.speed);
+    m_revolution += speed / m_sampleRate;
+    m_revolution -= std::floor(m_revolution);
+    const double teeth = m_revolution * TimingTeeth;
+    const int tooth = std::min(static_cast<int>(teeth), TimingTeeth - 1);
+    const float push = std::sin(static_cast<float>(constants::pi * (teeth - tooth)));
+    const float rough = 1 + kTimingRoughness * static_cast<float>(m_mechanicalNoise.bipolar());
+    const float timing = kTimingGain * std::pow(speed / kTimingReference, kTimingPower)
+        * m_toothStrength[tooth] * rough * push * push * push;
+
+    float sum = 0;
+    for (int i = 0; i < MechanicalModes; ++i) {
+        float strike = m_timingWeights[i] * timing;
+        for (int j = 0; j < EngineNoiseInput::Places; ++j) {
+            strike += m_valveWeights[i][j] * kValveGain * input.valves[j]
+                + m_pistonWeights[i][j] * kPistonGain * input.pistons[j];
+        }
+        sum += m_mechanical[i].f(strike);
+    }
+    return m_mechanicalBay.f(sum);
 }

@@ -7,6 +7,7 @@
 #include "delay_filter.h"
 #include "exhaust_pipes.h"
 #include "derivative_filter.h"
+#include "random.h"
 #include "turbo_sound.h"
 #include "vehicle_drag_constraint.h"
 
@@ -72,6 +73,16 @@ class PistonEngineSimulator : public Simulator {
         double m_lastGasPressure[EngineNoiseInput::Places];  // summed over the cylinders there, Pa
         bool m_gasPressureKnown;    // the last step's
         double m_airFlow[2];        // into the intakes, mol/s: smoothed once and twice
+
+        // What strikes the block in a cylinder: its valves, and its piston on the wall.
+        struct Impacts {
+            double intakeLift = 0, exhaustLift = 0;  // the last step's
+            double sideForce = 0;                    // likewise, of the gas on the piston
+        };
+        std::vector<Impacts> m_impacts;  // one per cylinder
+        Random m_impactNoise;
+
+        void addImpacts(int cylinder, EngineNoiseInput *noise);
 
         int m_fluidSimulationSteps;
 };

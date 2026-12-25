@@ -569,7 +569,8 @@ Synthesizer::Frame Synthesizer::renderSample(int inputOffset) {
     // So does the engine's own noise.
     const EngineNoise::Output noise = m_engineNoise.render(m_noiseChannel.transferBuffer[offset]);
     const float full = m_renderParameters.levelerTarget * m_renderParameters.volume;
-    const float engine = full * kBlockShare * m_renderParameters.blockVolume * noise.block;
+    const float engine = full * kBlockShare
+        * (m_renderParameters.blockVolume * noise.block + m_renderParameters.mechanicalVolume * noise.mechanical);
     intake += full * kIntakeShare * m_renderParameters.intakeVolume * noise.intake;
 
     return { toSample(exhaust + intake + engine), toSample(exhaust), toSample(intake), toSample(engine) };

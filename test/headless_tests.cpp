@@ -256,7 +256,7 @@ TEST(HeadlessTests, NoSilenceBetweenLoadAndOverrun) {
         << error;
     Synthesizer::AudioParameters audio = r.simulator()->synthesizer().getAudioParameters();
     audio.leveling = 0;
-    audio.blockVolume = audio.intakeVolume = 0;
+    audio.blockVolume = audio.intakeVolume = audio.mechanicalVolume = 0;
     r.simulator()->synthesizer().setAudioParameters(audio);
 
     r.play({{0.0, 1.0, 3000}, {2.0, 1.0, 5000}});

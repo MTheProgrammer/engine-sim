@@ -7,16 +7,17 @@
 >
 > This fork starts from upstream `85f7c3b` and no longer tracks it. What it adds:
 >
-> - **More of the engine's sound**: combustion noise through the block (a diesel's clatter), the intake, an exhaust
->   muffled by its turbine (an open wastegate lets more past), and an idle that is quieter than full load. Each has a
->   setting in the engine scripts (`block_volume`, `intake_volume` and `leveling` of `engine`, `exhaust_muffling` of
->   `turbocharger`) and a key in the application (J, K, L, O + scroll).
+> - **More of the engine's sound**: combustion noise through the block (a diesel's clatter), its valves, pistons and
+>   timing drive, the intake, an exhaust muffled by its turbine (an open wastegate lets more past), and an idle that is
+>   quieter than full load. Each has a setting in the engine scripts (`block_volume`, `mechanical_volume`,
+>   `intake_volume` and `leveling` of `engine`, `exhaust_muffling` of `turbocharger`) and a key in the application
+>   (J, 6, K, L, O + scroll).
 > - **Separate sources**: a host can take the exhaust, the intake and the engine as three streams of the same moment
 >   and place each where it is on the car (`readAudioOutput` with `Synthesizer::AudioSources`; `engine_render
 >   --sources PREFIX`), or their mix as before.
 > - **Exhaust pipes**: the pressure waves in the headers, collector and tailpipe are simulated for their sound: the
 >   resonances of the pipes, the rhythm of unequal headers, the rasp and hiss under load (`pipe_volume` of `engine`,
->   `tailpipe_length` of `exhaust_system`; I + scroll).
+>   `tailpipe_length` of `exhaust_system`; 7 + scroll).
 >   The hiss follows from the speed of the gas and the size of the pipe (Lighthill's law of jet noise).
 > - **Engine dimensions**: compression ratios, bores and pipe sizes of the bundled engines are those published for the
 >   real ones where there are any; the scripts say which are estimates.
@@ -94,7 +95,8 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | K + Scroll | Intake sound |
 | L + Scroll | Leveling (1: the exhaust is as loud at idle as at full load) |
 | O + Scroll | Turbo muffling of the exhaust |
-| I + Scroll | Pressure waves in the exhaust pipes |
+| 6 + Scroll | Mechanical noise: valves, pistons, timing drive |
+| 7 + Scroll | Pressure waves in the exhaust pipes |
 | P + Scroll | Crackle on the overrun |
 | N + Scroll | Simulation frequency |
 | M | Increase view layer |
