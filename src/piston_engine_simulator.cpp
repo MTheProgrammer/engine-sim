@@ -510,8 +510,9 @@ void PistonEngineSimulator::simulateStep_() {
 
     const int exhaustSystemCount = m_engine->getExhaustSystemCount();
     const int intakeCount = m_engine->getIntakeCount();
-    const double fluidTimestep = timestep / m_fluidSimulationSteps;
-    for (int i = 0; i < m_fluidSimulationSteps; ++i) {
+    const int fluidSteps = m_fluidSimulationSteps;
+    const double fluidTimestep = timestep / fluidSteps;
+    for (int i = 0; i < fluidSteps; ++i) {
         for (int j = 0; j < exhaustSystemCount; ++j) {
             m_engine->getExhaustSystem(j)->process(fluidTimestep);
         }
