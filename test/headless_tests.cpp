@@ -365,6 +365,9 @@ TEST(HeadlessTests, DisplacementFromTheGeometry) {
         {"engines/atg-video-1/08_radial_5.mr", 8.848},
         {"engines/atg-video-2/07_gm_ls.mr", 5.329},              // a V8: 3.78 x 3.622 in, shared crank pins
         {"engines/atg-video-2/02_subaru_ej25_uh.mr", 2.457},     // a boxer: 99.5 x 79 mm x 4
+        {"engines/mcg-sports-cars/dodge_viper_gts.mr", 7.990},
+        {"engines/mcg-sports-cars/lamborghini_diablo_vt.mr", 5.992},
+        {"engines/mcg-sports-cars/porsche_911_turbo.mr", 3.600},
     };
     for (const Case &c : cases) {
         headless::Run r;

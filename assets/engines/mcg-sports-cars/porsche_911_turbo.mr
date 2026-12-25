@@ -1,0 +1,472 @@
+// Porsche 911 Turbo (996, 2000-05), 3.6 flat-six, twin turbo (M96/70). Structure from
+// atg-video-2/01_subaru_ej25_eh.mr (the boxer layout) and 03_2jz_gte.mr (the turbochargers). Sources: README.md in this
+// folder.
+//
+// Real engine: the water-cooled "Mezger" flat-six (the GT1 / GT3 block, dry sump), 100 x 76.4 mm (3,600 cc), 9.4:1,
+// four valves per cylinder, two chain-driven cams per bank, VarioCam Plus on the intake (phasing and two lifts), one
+// KKK turbocharger and one intercooler per bank, 0.8 bar, Bosch Motronic ME 7.8. 420 PS at 6000 rpm, 560 Nm from
+// 2700 to 4600 rpm. Engine-sim's valvetrain has neither cam phasing nor lift switching: the high-lift cam, one
+// position.
+//
+// The turbochargers are only heard here (whine, whoosh, the diverter valves on a lift, wastegate): the intake does not
+// name one (`turbo`), so the engine breathes at atmospheric pressure and makes a naturally aspirated 3.6's torque.
+//
+// Firing order 1-6-2-4-3-5 (the Porsche flat-six's), cylinders 1-3 on the left bank and 4-6 on the right, opposite
+// pairs 1-4, 2-5, 3-6 on pins 180 deg apart. Even firing, every 120 deg, the banks alternating, so each bank (and
+// its turbo) gets a pulse every 240 deg:
+//   cyl   1    6    2    4    3    5
+//   deg   0  120  240  360  480  600
+// Engine-sim (banks at +90 and -90 deg, tdc 180 deg, as the EJ25 script): a b0 cylinder is at TDC when the crank is
+// at its pin's angle, a b1 cylinder 180 deg after its pin's angle. So pins: 1: 0, 2: 240, 3: 120 (b0) and
+// 4: 180, 5: 60, 6: 300 (b1).
+
+import "engine_sim.mr"
+
+units units()
+constants constants()
+impulse_response_library ir_lib()
+label cycle(2 * 360 * units.deg)
+
+// Firing angle of each cylinder (crank degrees in the 720 deg cycle).
+label f1(0 * units.deg)
+label f6(120 * units.deg)
+label f2(240 * units.deg)
+label f4(360 * units.deg)
+label f3(480 * units.deg)
+label f5(600 * units.deg)
+
+private node p911t_wires {
+    output wire1: ignition_wire();
+    output wire2: ignition_wire();
+    output wire3: ignition_wire();
+    output wire4: ignition_wire();
+    output wire5: ignition_wire();
+    output wire6: ignition_wire();
+}
+
+// Four-valve pent-roof head. No M96/70 flow figures found: the LFA V10 head's table (4 valves, 88 mm bore) as it is,
+// a stand-in (a 100 mm bore has larger valves; the real engine's flow under boost is not modelled anyway).
+private node p911t_head {
+    input intake_camshaft;
+    input exhaust_camshaft;
+    input chamber_volume: 71.4 * units.cc;  // 600.0 cc per cylinder at 9.4:1
+    input intake_runner_volume: 150 * units.cc;
+    input intake_runner_cross_section_area: 1.7 * units.inch * 1.7 * units.inch;
+    input exhaust_runner_volume: 50.0 * units.cc;
+    input exhaust_runner_cross_section_area: circle_area(42.5 * units.mm);
+
+    input flow_attenuation: 1.0;
+    input lift_scale: 1.0;
+    input flip_display: false;
+    alias output __out: head;
+
+    function intake_flow(50 * units.thou)
+    intake_flow
+        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
+        .add_flow_sample(50 * lift_scale, 58 * flow_attenuation)
+        .add_flow_sample(100 * lift_scale, 103 * flow_attenuation)
+        .add_flow_sample(150 * lift_scale, 156 * flow_attenuation)
+        .add_flow_sample(200 * lift_scale, 214 * flow_attenuation)
+        .add_flow_sample(250 * lift_scale, 249 * flow_attenuation)
+        .add_flow_sample(300 * lift_scale, 268 * flow_attenuation)
+        .add_flow_sample(350 * lift_scale, 280 * flow_attenuation)
+        .add_flow_sample(400 * lift_scale, 280 * flow_attenuation)
+        .add_flow_sample(450 * lift_scale, 281 * flow_attenuation)
+
+    function exhaust_flow(50 * units.thou)
+    exhaust_flow
+        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
+        .add_flow_sample(50 * lift_scale, 37 * flow_attenuation)
+        .add_flow_sample(100 * lift_scale, 72 * flow_attenuation)
+        .add_flow_sample(150 * lift_scale, 113 * flow_attenuation)
+        .add_flow_sample(200 * lift_scale, 160 * flow_attenuation)
+        .add_flow_sample(250 * lift_scale, 196 * flow_attenuation)
+        .add_flow_sample(300 * lift_scale, 222 * flow_attenuation)
+        .add_flow_sample(350 * lift_scale, 235 * flow_attenuation)
+        .add_flow_sample(400 * lift_scale, 245 * flow_attenuation)
+        .add_flow_sample(450 * lift_scale, 246 * flow_attenuation)
+
+    generic_cylinder_head head(
+        chamber_volume: chamber_volume,
+        intake_runner_volume: intake_runner_volume,
+        intake_runner_cross_section_area: intake_runner_cross_section_area,
+        exhaust_runner_volume: exhaust_runner_volume,
+        exhaust_runner_cross_section_area: exhaust_runner_cross_section_area,
+
+        intake_port_flow: intake_flow,
+        exhaust_port_flow: exhaust_flow,
+        valvetrain: standard_valvetrain(
+            intake_camshaft: intake_camshaft,
+            exhaust_camshaft: exhaust_camshaft
+        ),
+        flip_display: flip_display
+    )
+}
+
+// Two cams per bank. Lobes in each bank's cylinder order (b0: 1 2 3, b1: 4 5 6) at the firing angles above.
+private node p911t_camshaft {
+    input intake_lobe_profile;
+    input exhaust_lobe_profile;
+    input intake_lobe_center: 112 * units.deg;
+    input exhaust_lobe_center: 112 * units.deg;
+    input advance: 0 * units.deg;
+    input base_radius: 0.6 * units.inch;
+
+    output intake_cam_0: _intake_cam_0;
+    output exhaust_cam_0: _exhaust_cam_0;
+
+    output intake_cam_1: _intake_cam_1;
+    output exhaust_cam_1: _exhaust_cam_1;
+
+    camshaft_parameters params (
+        advance: advance,
+        base_radius: base_radius
+    )
+
+    camshaft _intake_cam_0(params, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_0(params, lobe_profile: exhaust_lobe_profile)
+    camshaft _intake_cam_1(params, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_1(params, lobe_profile: exhaust_lobe_profile)
+
+    label rot360(360 * units.deg)
+
+    // Bank b0: cylinders 1 2 3
+    _exhaust_cam_0
+        .add_lobe(rot360 - exhaust_lobe_center + f1)
+        .add_lobe(rot360 - exhaust_lobe_center + f2)
+        .add_lobe(rot360 - exhaust_lobe_center + f3)
+    _intake_cam_0
+        .add_lobe(rot360 + intake_lobe_center + f1)
+        .add_lobe(rot360 + intake_lobe_center + f2)
+        .add_lobe(rot360 + intake_lobe_center + f3)
+
+    // Bank b1: cylinders 4 5 6
+    _exhaust_cam_1
+        .add_lobe(rot360 - exhaust_lobe_center + f4)
+        .add_lobe(rot360 - exhaust_lobe_center + f5)
+        .add_lobe(rot360 - exhaust_lobe_center + f6)
+    _intake_cam_1
+        .add_lobe(rot360 + intake_lobe_center + f4)
+        .add_lobe(rot360 + intake_lobe_center + f5)
+        .add_lobe(rot360 + intake_lobe_center + f6)
+}
+
+private node p911t_turbulence_to_flame_speed_ratio {
+    alias output __out:
+        function(5.0)
+            .add_sample(0.0, 3.0)
+            .add_sample(5.0, 1.5 * 5.0)
+            .add_sample(10.0, 1.75 * 10.0)
+            .add_sample(15.0, 2.0 * 15.0)
+            .add_sample(20.0, 2.0 * 20.0)
+            .add_sample(25.0, 2.0 * 25.0)
+            .add_sample(30.0, 2.0 * 30.0)
+            .add_sample(35.0, 2.0 * 35.0)
+            .add_sample(40.0, 2.0 * 40.0)
+            .add_sample(45.0, 2.0 * 45.0);
+}
+
+public node porsche_911_turbo_f6 {
+    alias output __out: engine;
+
+    engine engine(
+        name: "911 Turbo 3.6 F6 twin turbo",
+        starter_torque: 150 * units.lb_ft,
+        starter_speed: 300 * units.rpm,
+        redline: 6750 * units.rpm,
+        throttle_gamma: 2.0,
+        fuel: fuel(
+            max_burning_efficiency: 1.0,
+            turbulence_to_flame_speed_ratio: p911t_turbulence_to_flame_speed_ratio()
+        ),
+        hf_gain: 0.01,
+        noise: 1.0,
+        jitter: 0.6,
+        simulation_frequency: 14700  // 44100 / 3, as the Viper's
+    )
+
+    p911t_wires wires()
+
+    label stroke(76.4 * units.mm)
+    label bore(100 * units.mm)
+    label rod_length(127 * units.mm)
+    label rod_mass(600 * units.g)
+    label compression_height(33 * units.mm)
+    label crank_mass(18 * units.kg)
+    label flywheel_mass(7 * units.kg)
+    label flywheel_radius(12 * units.cm)
+
+    label crank_moment(
+        disk_moment_of_inertia(mass: crank_mass, radius: stroke / 2)
+    )
+    label flywheel_moment(
+        disk_moment_of_inertia(mass: flywheel_mass, radius: flywheel_radius) * 2
+    )
+    label other_moment( // four cams, chains, intermediate shaft, pulleys [estimated]
+        disk_moment_of_inertia(mass: 5 * units.kg, radius: 4.0 * units.cm)
+    )
+
+    crankshaft c0(
+        throw: stroke / 2,
+        flywheel_mass: flywheel_mass,
+        mass: crank_mass,
+        friction_torque: 10.0 * units.lb_ft,
+        moment_of_inertia:
+            crank_moment + flywheel_moment + other_moment,
+        position_x: 0.0,
+        position_y: 0.0,
+        tdc: 180 * units.deg
+    )
+
+    // Six pins, 120 deg crank, opposite cylinders 180 deg apart (see the header).
+    rod_journal rj1(angle: 0 * units.deg)
+    rod_journal rj2(angle: 240 * units.deg)
+    rod_journal rj3(angle: 120 * units.deg)
+    rod_journal rj4(angle: 180 * units.deg)
+    rod_journal rj5(angle: 60 * units.deg)
+    rod_journal rj6(angle: 300 * units.deg)
+    c0
+        .add_rod_journal(rj1)
+        .add_rod_journal(rj4)
+        .add_rod_journal(rj2)
+        .add_rod_journal(rj5)
+        .add_rod_journal(rj3)
+        .add_rod_journal(rj6)
+
+    piston_parameters piston_params(
+        mass: 450 * units.g,
+        compression_height: compression_height,
+        wrist_pin_position: 0.0,
+        displacement: 0.0
+    )
+
+    connecting_rod_parameters cr_params(
+        mass: rod_mass,
+        moment_of_inertia: rod_moment_of_inertia(
+            mass: rod_mass,
+            length: rod_length
+        ),
+        center_of_mass: 0.0,
+        length: rod_length
+    )
+
+    // One throttle body after the two intercoolers' pipes join, a plenum, a short runner per cylinder.
+    intake intake(
+        plenum_volume: 4.0 * units.L,
+        plenum_cross_section_area: 45.0 * units.cm2,
+        intake_flow_rate: k_carb(800.0),
+        runner_flow_rate: k_carb(180.0),
+        runner_length: 8.0 * units.inch,
+        idle_flow_rate: k_carb(0.0),
+        idle_throttle_plate_position: 0.9975,
+        velocity_decay: 0.5
+    )
+
+    // Per bank: a three-into-one manifold straight into that bank's turbocharger, a catalyst, then one transverse
+    // silencer shared by both banks with an outlet on each side. One exhaust system and one turbo per bank. The
+    // turbine and the silencer leave a muffled pulse: mild_exhaust_0 (a stand-in, not scored against a recording).
+    exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(60 * units.mm),
+        outlet_flow_rate: k_carb(700.0),
+        primary_tube_length: 10.0 * units.inch,
+        primary_flow_rate: k_carb(350.0),
+        velocity_decay: 1.0
+    )
+
+    // KKK turbos, wastegates at 0.8 bar; factory diverter valves recirculate the charge on a lift (quieter than an
+    // open blow-off valve: blow_off_volume). The whine is low and quiet, chosen by ear: the default 7000 Hz at
+    // volume 1.0 was a strong whistle. spool_flow: full boost from about 2700 rpm at full throttle on the
+    // dyno (the real car: 560 Nm from 2700 rpm).
+    turbocharger_parameters turbo_params(
+        spool_flow: 80.0 * units.scfm,
+        spool_time: 0.6 * units.sec,
+        max_boost: 80.0 * units.kPa,
+        blow_off_valve: true,
+        whine_frequency: 4500.0,
+        whine_volume: 0.15,
+        blow_off_volume: 0.5
+    )
+
+    exhaust_system exhaust0(
+        es_params,
+        audio_volume: 3.0,
+        length: 60 * units.inch,
+        impulse_response: ir_lib.mild_exhaust_0,
+        turbo: turbocharger(turbo_params)
+    )
+    exhaust_system exhaust1(
+        es_params,
+        audio_volume: 3.0,
+        length: 60 * units.inch,
+        impulse_response: ir_lib.mild_exhaust_0,
+        turbo: turbocharger(turbo_params)
+    )
+
+    cylinder_bank_parameters bank_params(
+        bore: bore,
+        deck_height: stroke / 2 + rod_length + compression_height
+    )
+
+    // Primary lengths beyond the shortest: the middle port of each three-into-one nearest the turbine (guessed).
+    cylinder_bank b0(bank_params, angle: 90 * units.deg)
+    cylinder_bank b1(bank_params, angle: -90 * units.deg)
+    b0
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj1,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire1,
+            sound_attenuation: 1.0,
+            primary_length: 8.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj2,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire2,
+            sound_attenuation: 1.0,
+            primary_length: 0.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj3,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire3,
+            sound_attenuation: 1.0,
+            primary_length: 8.0 * units.cm
+        )
+        .set_cylinder_head(
+            p911t_head(
+                intake_camshaft: camshaft.intake_cam_0,
+                exhaust_camshaft: camshaft.exhaust_cam_0,
+                flip_display: true)
+        )
+    b1
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj4,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire4,
+            sound_attenuation: 1.0,
+            primary_length: 8.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj5,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire5,
+            sound_attenuation: 1.0,
+            primary_length: 0.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj6,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire6,
+            sound_attenuation: 1.0,
+            primary_length: 8.0 * units.cm
+        )
+        .set_cylinder_head(
+            p911t_head(
+                intake_camshaft: camshaft.intake_cam_1,
+                exhaust_camshaft: camshaft.exhaust_cam_1)
+        )
+
+    engine
+        .add_cylinder_bank(b0)
+        .add_cylinder_bank(b1)
+
+    engine.add_crankshaft(c0)
+
+    // No published cam data found: a mild road profile for peak power at 6000 rpm; the intake at the high lift.
+    harmonic_cam_lobe intake_lobe(
+        duration_at_50_thou: 226 * units.deg,
+        gamma: 1.1,
+        lift: 10.0 * units.mm,
+        steps: 256
+    )
+
+    harmonic_cam_lobe exhaust_lobe(
+        duration_at_50_thou: 222 * units.deg,
+        gamma: 1.1,
+        lift: 9.5 * units.mm,
+        steps: 256
+    )
+
+    p911t_camshaft camshaft(
+        intake_lobe_profile: intake_lobe,
+        exhaust_lobe_profile: exhaust_lobe,
+        intake_lobe_center: 112 * units.deg,
+        exhaust_lobe_center: 112 * units.deg,
+        base_radius: 0.6 * units.inch
+    )
+
+    function timing_curve(1000 * units.rpm)
+    timing_curve
+        .add_sample(0000 * units.rpm, 10 * units.deg)
+        .add_sample(1000 * units.rpm, 10 * units.deg)
+        .add_sample(2000 * units.rpm, 20 * units.deg)
+        .add_sample(3000 * units.rpm, 28 * units.deg)
+        .add_sample(4000 * units.rpm, 32 * units.deg)
+        .add_sample(5000 * units.rpm, 34 * units.deg)
+        .add_sample(6000 * units.rpm, 34 * units.deg)
+        .add_sample(7000 * units.rpm, 34 * units.deg)
+
+    ignition_module ignition_module(
+        timing_curve: timing_curve,
+        rev_limit: 7000 * units.rpm,
+        limiter_duration: 0.1)
+    ignition_module
+            .connect_wire(wires.wire1, f1)
+            .connect_wire(wires.wire6, f6)
+            .connect_wire(wires.wire2, f2)
+            .connect_wire(wires.wire4, f4)
+            .connect_wire(wires.wire3, f3)
+            .connect_wire(wires.wire5, f5)
+
+    engine.add_ignition_module(ignition_module)
+}
+
+// The real six-speed's ratios.
+private node porsche_911_turbo_vehicle {
+    alias output __out:
+        vehicle(
+            mass: 1439 * units.kg,
+            drag_coefficient: 0.31,
+            cross_sectional_area: (72 * units.inch) * (51 * units.inch),
+            diff_ratio: 3.44,
+            tire_radius: 12.7 * units.inch,
+            rolling_resistance: 200 * units.N
+        );
+}
+
+private node porsche_911_turbo_transmission {
+    alias output __out:
+        transmission(
+            max_clutch_torque: 600 * units.lb_ft
+        )
+        .add_gear(3.82)
+        .add_gear(2.05)
+        .add_gear(1.41)
+        .add_gear(1.12)
+        .add_gear(0.92)
+        .add_gear(0.75);
+}
+
+public node main {
+    set_engine(porsche_911_turbo_f6())
+    set_vehicle(porsche_911_turbo_vehicle())
+    set_transmission(porsche_911_turbo_transmission())
+}

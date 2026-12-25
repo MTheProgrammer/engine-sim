@@ -1,0 +1,529 @@
+// Dodge Viper GTS (1996-2002), SR II 8.0 V10. Structure from atg-video-2/07_gm_ls.mr and 10_lfa_v10.mr.
+// Sources: README.md in this folder.
+//
+// Real engine: 90° V10, cast aluminium block and heads, one in-block cam, pushrods, 2 valves per cylinder, hydraulic
+// roller lifters. Bore x stroke 4.00 x 3.88 in (7,990 cc). SR II: 450 hp at 5200 rpm, 490 lb-ft at 3700 rpm,
+// compression 9.6:1. Wikipedia "Viper engine", first generation. General knowledge, still to confirm: SR II keeps the
+// SR I bore and stroke, firing order 1-10-9-4-3-6-5-8-7-2, five shared crank pins (no split pins), rod 6.123 in.
+//
+// Shared pins on a 90° V10 make it fire unevenly, alternating 54° and 90°. That uneven beat is the Gen I/II burble.
+// Odd cylinders sit on bank b0 (-45°) and even cylinders on b1 (+45°). Cylinders 2k-1 and 2k share journal k.
+// Engine-sim fires a cylinder at cycle angle tdc + journal - bank - 90 (mod 360), with tdc = 45°. Rotating
+// journals 2..5 = 288, 72, 216, 144 and 1 = 0 gives this order (checked by brute force over every arrangement; it is
+// the only one):
+//   cyl   1   10    9    4    3    6    5    8    7    2
+//   deg   0   54  144  198  288  342  432  486  576  630   (gaps 54/90 alternating)
+// The wires and cam lobes below use these angles.
+
+import "engine_sim.mr"
+
+units units()
+constants constants()
+impulse_response_library ir_lib()
+label cycle(2 * 360 * units.deg)
+
+// Firing angle of each cylinder (crank degrees in the 720° cycle).
+label f1(0 * units.deg)
+label f10(54 * units.deg)
+label f9(144 * units.deg)
+label f4(198 * units.deg)
+label f3(288 * units.deg)
+label f6(342 * units.deg)
+label f5(432 * units.deg)
+label f8(486 * units.deg)
+label f7(576 * units.deg)
+label f2(630 * units.deg)
+
+private node viper_wires {
+    output wire1: ignition_wire();
+    output wire2: ignition_wire();
+    output wire3: ignition_wire();
+    output wire4: ignition_wire();
+    output wire5: ignition_wire();
+    output wire6: ignition_wire();
+    output wire7: ignition_wire();
+    output wire8: ignition_wire();
+    output wire9: ignition_wire();
+    output wire10: ignition_wire();
+}
+
+// Two-valve wedge head: the stock Gen II's measured flow (below).
+private node viper_head {
+    input intake_camshaft;
+    input exhaust_camshaft;
+    input chamber_volume: 93 * units.cc;  // 799 cc per cylinder at 9.6:1
+    input intake_runner_volume: 160 * units.cc;
+    input intake_runner_cross_section_area: 2.1 * units.inch * 2.1 * units.inch;
+    input exhaust_runner_volume: 60.0 * units.cc;
+    // Stock primaries about 1.5 in inside diameter, cast (1995/97) and 1998+ tubular alike (ViperClub, measured).
+    input exhaust_runner_cross_section_area: circle_area(1.5 * units.inch);
+
+    input flow_attenuation: 1.0;
+    input lift_scale: 1.0;
+    input flip_display: false;
+    alias output __out: head;
+
+    // Stock Gen II head on a Superflow bench at 28 in H2O (Rolling Thunder; ViperClub / ViperAlley): intake 118 / 167 /
+    // 203 cfm and exhaust 115 / 155 / 180 at 0.200 / 0.300 / 0.400 in, about 240 / 177 at 0.600 (forum readings).
+    // 0.500 interpolated; 0.050-0.150 extrapolated from the stand-in LS curve's shape (no source). engine-sim's
+    // flow samples are cfm at 28 in (add_flow_sample -> k_28inH2O).
+    function intake_flow(50 * units.thou)
+    intake_flow
+        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
+        .add_flow_sample(50 * lift_scale, 18 * flow_attenuation)
+        .add_flow_sample(100 * lift_scale, 57 * flow_attenuation)
+        .add_flow_sample(150 * lift_scale, 88 * flow_attenuation)
+        .add_flow_sample(200 * lift_scale, 118 * flow_attenuation)
+        .add_flow_sample(250 * lift_scale, 143 * flow_attenuation)
+        .add_flow_sample(300 * lift_scale, 167 * flow_attenuation)
+        .add_flow_sample(350 * lift_scale, 186 * flow_attenuation)
+        .add_flow_sample(400 * lift_scale, 203 * flow_attenuation)
+        .add_flow_sample(450 * lift_scale, 213 * flow_attenuation)
+        .add_flow_sample(500 * lift_scale, 222 * flow_attenuation)
+        .add_flow_sample(550 * lift_scale, 231 * flow_attenuation)
+        .add_flow_sample(600 * lift_scale, 240 * flow_attenuation)
+
+    function exhaust_flow(50 * units.thou)
+    exhaust_flow
+        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
+        .add_flow_sample(50 * lift_scale, 19 * flow_attenuation)
+        .add_flow_sample(100 * lift_scale, 54 * flow_attenuation)
+        .add_flow_sample(150 * lift_scale, 83 * flow_attenuation)
+        .add_flow_sample(200 * lift_scale, 115 * flow_attenuation)
+        .add_flow_sample(250 * lift_scale, 136 * flow_attenuation)
+        .add_flow_sample(300 * lift_scale, 155 * flow_attenuation)
+        .add_flow_sample(350 * lift_scale, 169 * flow_attenuation)
+        .add_flow_sample(400 * lift_scale, 180 * flow_attenuation)
+        .add_flow_sample(450 * lift_scale, 180 * flow_attenuation)
+        .add_flow_sample(500 * lift_scale, 179 * flow_attenuation)
+        .add_flow_sample(550 * lift_scale, 178 * flow_attenuation)
+        .add_flow_sample(600 * lift_scale, 177 * flow_attenuation)
+
+    generic_cylinder_head head(
+        chamber_volume: chamber_volume,
+        intake_runner_volume: intake_runner_volume,
+        intake_runner_cross_section_area: intake_runner_cross_section_area,
+        exhaust_runner_volume: exhaust_runner_volume,
+        exhaust_runner_cross_section_area: exhaust_runner_cross_section_area,
+
+        intake_port_flow: intake_flow,
+        exhaust_port_flow: exhaust_flow,
+        valvetrain: standard_valvetrain(
+            intake_camshaft: intake_camshaft,
+            exhaust_camshaft: exhaust_camshaft
+        ),
+        flip_display: flip_display
+    )
+}
+
+// One cam in the block. Engine-sim wants a camshaft object per bank and per valve, so there are four; they share
+// one profile and the firing angles above.
+private node viper_camshaft {
+    input intake_lobe_profile;
+    input exhaust_lobe_profile;
+    input intake_lobe_center: 112 * units.deg;
+    input exhaust_lobe_center: 116 * units.deg;
+    input advance: 0 * units.deg;
+    input base_radius: 0.75 * units.inch;
+
+    output intake_cam_0: _intake_cam_0;
+    output exhaust_cam_0: _exhaust_cam_0;
+
+    output intake_cam_1: _intake_cam_1;
+    output exhaust_cam_1: _exhaust_cam_1;
+
+    camshaft_parameters params (
+        advance: advance,
+        base_radius: base_radius
+    )
+
+    camshaft _intake_cam_0(params, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_0(params, lobe_profile: exhaust_lobe_profile)
+    camshaft _intake_cam_1(params, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_1(params, lobe_profile: exhaust_lobe_profile)
+
+    label rot360(360 * units.deg)
+
+    // Bank b0: cylinders 1 3 5 7 9
+    _exhaust_cam_0
+        .add_lobe(rot360 - exhaust_lobe_center + f1)
+        .add_lobe(rot360 - exhaust_lobe_center + f3)
+        .add_lobe(rot360 - exhaust_lobe_center + f5)
+        .add_lobe(rot360 - exhaust_lobe_center + f7)
+        .add_lobe(rot360 - exhaust_lobe_center + f9)
+    _intake_cam_0
+        .add_lobe(rot360 + intake_lobe_center + f1)
+        .add_lobe(rot360 + intake_lobe_center + f3)
+        .add_lobe(rot360 + intake_lobe_center + f5)
+        .add_lobe(rot360 + intake_lobe_center + f7)
+        .add_lobe(rot360 + intake_lobe_center + f9)
+
+    // Bank b1: cylinders 2 4 6 8 10
+    _exhaust_cam_1
+        .add_lobe(rot360 - exhaust_lobe_center + f2)
+        .add_lobe(rot360 - exhaust_lobe_center + f4)
+        .add_lobe(rot360 - exhaust_lobe_center + f6)
+        .add_lobe(rot360 - exhaust_lobe_center + f8)
+        .add_lobe(rot360 - exhaust_lobe_center + f10)
+    _intake_cam_1
+        .add_lobe(rot360 + intake_lobe_center + f2)
+        .add_lobe(rot360 + intake_lobe_center + f4)
+        .add_lobe(rot360 + intake_lobe_center + f6)
+        .add_lobe(rot360 + intake_lobe_center + f8)
+        .add_lobe(rot360 + intake_lobe_center + f10)
+}
+
+private node viper_turbulence_to_flame_speed_ratio {
+    alias output __out:
+        function(5.0)
+            .add_sample(0.0, 3.0)
+            .add_sample(5.0, 1.5 * 5.0)
+            .add_sample(10.0, 1.75 * 10.0)
+            .add_sample(15.0, 2.0 * 15.0)
+            .add_sample(20.0, 2.0 * 20.0)
+            .add_sample(25.0, 2.0 * 25.0)
+            .add_sample(30.0, 2.0 * 30.0)
+            .add_sample(35.0, 2.0 * 35.0)
+            .add_sample(40.0, 2.0 * 40.0)
+            .add_sample(45.0, 2.0 * 45.0);
+}
+
+public node viper_sr2_v10 {
+    alias output __out: engine;
+
+    engine engine(
+        name: "Viper SR II 8.0 V10",
+        starter_torque: 250 * units.lb_ft,
+        starter_speed: 200 * units.rpm,
+        redline: 6000 * units.rpm,
+        throttle_gamma: 2.0,
+        fuel: fuel(
+            max_burning_efficiency: 1.0,
+            turbulence_to_flame_speed_ratio: viper_turbulence_to_flame_speed_ratio()
+        ),
+        hf_gain: 0.01,
+        noise: 1.0,
+        jitter: 0.6,  // cycle-to-cycle combustion variation
+        simulation_frequency: 14700  // 44100 / 3: steady-state sound within 0.5 dB of 20000, 25 % less CPU
+    )
+
+    viper_wires wires()
+
+    label stroke(3.88 * units.inch)
+    label bore(4.00 * units.inch)
+    label rod_length(6.123 * units.inch)
+    label rod_mass(695 * units.g)  // Eagle Gen2 6.123 in rod (stock weight not found)
+    label compression_height(1.25 * units.inch)
+    label crank_mass(75 * units.lb)
+    label flywheel_mass(30 * units.lb)
+    label flywheel_radius(7 * units.inch)
+
+    label crank_moment(
+        1.5 * disk_moment_of_inertia(mass: crank_mass, radius: stroke)
+    )
+    label flywheel_moment(
+        disk_moment_of_inertia(mass: flywheel_mass, radius: flywheel_radius)
+    )
+    label other_moment( // cam, pulleys, damper [estimated]
+        disk_moment_of_inertia(mass: 2 * units.kg, radius: 2.0 * units.cm)
+    )
+
+    label v_angle(90 * units.deg)
+    crankshaft c0(
+        throw: stroke / 2,
+        flywheel_mass: flywheel_mass,
+        mass: crank_mass,
+        friction_torque: 25.0 * units.lb_ft,
+        moment_of_inertia:
+            crank_moment + flywheel_moment + other_moment,
+        position_x: 0.0,
+        position_y: 0.0,
+        tdc: 90 * units.deg - (v_angle / 2.0)
+    )
+
+    // Five shared pins, 72° apart, in the order that gives 1-10-9-4-3-6-5-8-7-2 (see the header).
+    rod_journal rj0(angle: 0 * units.deg)    // cylinders 1, 2
+    rod_journal rj1(angle: 288 * units.deg)  // 3, 4
+    rod_journal rj2(angle: 72 * units.deg)   // 5, 6
+    rod_journal rj3(angle: 216 * units.deg)  // 7, 8
+    rod_journal rj4(angle: 144 * units.deg)  // 9, 10
+    c0
+        .add_rod_journal(rj0)
+        .add_rod_journal(rj1)
+        .add_rod_journal(rj2)
+        .add_rod_journal(rj3)
+        .add_rod_journal(rj4)
+
+    piston_parameters piston_params(
+        mass: 500 * units.g,
+        compression_height: compression_height,
+        wrist_pin_position: 0.0,
+        displacement: 0.0
+    )
+
+    connecting_rod_parameters cr_params(
+        mass: rod_mass,
+        moment_of_inertia: rod_moment_of_inertia(
+            mass: rod_mass,
+            length: rod_length
+        ),
+        center_of_mass: 0.0,
+        length: rod_length
+    )
+
+    // Dual throttle bodies and dual plenums, modelled as one big intake; long tuned runners.
+    intake intake(
+        plenum_volume: 2.6 * units.L,
+        plenum_cross_section_area: 40.0 * units.cm2,
+        intake_flow_rate: k_carb(900.0),
+        runner_flow_rate: k_carb(110.0),
+        runner_length: 15.0 * units.inch,
+        idle_flow_rate: k_carb(0.0),
+        idle_throttle_plate_position: 0.9953,
+        velocity_decay: 0.5
+    )
+
+    // Cast 5-into-1 manifold per bank, one system per bank into a centre exit at the rear (GTS; the RT/10 had side
+    // pipes). The pipes differ slightly in length so the banks don't sum perfectly.
+    exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(2.5 * units.inch),  // the stock 2.5 in exhaust pipe (ViperClub)
+        outlet_flow_rate: k_carb(1100.0),
+        primary_tube_length: 9.0 * units.inch,  // the shortest primaries (ports 3-4, 1998+ tubular)
+        primary_flow_rate: k_carb(550.0),
+        velocity_decay: 1.0
+    )
+
+    // mild_exhaust_0: the closest of the impulse responses tried to a recording of a stock car's dyno pull (average
+    // spectrum), and chosen by ear.
+
+    exhaust_system exhaust0(
+        es_params,
+        audio_volume: 3.0,
+        length: 120 * units.inch,
+        impulse_response: ir_lib.mild_exhaust_0
+    )
+    exhaust_system exhaust1(
+        es_params,
+        audio_volume: 3.0,
+        length: 126 * units.inch,
+        impulse_response: ir_lib.mild_exhaust_0
+    )
+
+    cylinder_bank_parameters bank_params(
+        bore: bore,
+        deck_height: stroke / 2 + rod_length + compression_height
+    )
+
+    // Each cylinder's primary beyond the shortest: the factory 1998-2002 tubular shorty, outlet under port 3 of 5 (ports
+    // 3-4 about 9 in, 1 and 5 about 14 in; port 2 estimated). Front to rear in both banks: +13, +5, 0, 0, +13 cm.
+
+    cylinder_bank b0(bank_params, angle: -v_angle / 2.0)
+    cylinder_bank b1(bank_params, angle: v_angle / 2.0)
+    b0
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj0,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire1,
+            sound_attenuation: 1.0,
+            primary_length: 13.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj1,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire3,
+            sound_attenuation: 1.0,
+            primary_length: 5.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj2,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire5,
+            sound_attenuation: 1.0,
+            primary_length: 0.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj3,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire7,
+            sound_attenuation: 1.0,
+            primary_length: 0.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj4,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire9,
+            sound_attenuation: 1.0,
+            primary_length: 13.0 * units.cm
+        )
+        .set_cylinder_head(
+            viper_head(
+                intake_camshaft: camshaft.intake_cam_0,
+                exhaust_camshaft: camshaft.exhaust_cam_0)
+        )
+    b1
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj0,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire2,
+            sound_attenuation: 1.0,
+            primary_length: 13.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj1,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire4,
+            sound_attenuation: 1.0,
+            primary_length: 5.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj2,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire6,
+            sound_attenuation: 1.0,
+            primary_length: 0.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj3,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire8,
+            sound_attenuation: 1.0,
+            primary_length: 0.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj4,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire10,
+            sound_attenuation: 1.0,
+            primary_length: 13.0 * units.cm
+        )
+        .set_cylinder_head(
+            viper_head(
+                intake_camshaft: camshaft.intake_cam_1,
+                exhaust_camshaft: camshaft.exhaust_cam_1,
+                flip_display: true)
+        )
+
+    engine
+        .add_cylinder_bank(b0)
+        .add_cylinder_bank(b1)
+
+    engine.add_crankshaft(c0)
+
+    // 1996-99 Gen II cam, Comp Cams measurement (viperclub.org): 220/230° at 0.050, ICL 117, LSA 114 (ECL 111),
+    // 0.321 lobe x 1.6 rocker = 0.514 lift. 2000-02 had 6° less overlap.
+    harmonic_cam_lobe intake_lobe(
+        duration_at_50_thou: 220 * units.deg,
+        gamma: 1.1,
+        lift: 514 * units.thou,
+        steps: 256
+    )
+
+    harmonic_cam_lobe exhaust_lobe(
+        duration_at_50_thou: 230 * units.deg,
+        gamma: 1.1,
+        lift: 514 * units.thou,
+        steps: 256
+    )
+
+    viper_camshaft camshaft(
+        intake_lobe_profile: intake_lobe,
+        exhaust_lobe_profile: exhaust_lobe,
+        intake_lobe_center: 117 * units.deg,
+        exhaust_lobe_center: 111 * units.deg,
+        base_radius: 0.75 * units.inch
+    )
+
+    function timing_curve(1000 * units.rpm)
+    timing_curve
+        .add_sample(0000 * units.rpm, 12 * units.deg)
+        .add_sample(1000 * units.rpm, 12 * units.deg)
+        .add_sample(2000 * units.rpm, 22 * units.deg)
+        .add_sample(3000 * units.rpm, 30 * units.deg)
+        .add_sample(4000 * units.rpm, 34 * units.deg)
+        .add_sample(5000 * units.rpm, 34 * units.deg)
+        .add_sample(6000 * units.rpm, 34 * units.deg)
+        .add_sample(7000 * units.rpm, 34 * units.deg)
+        .add_sample(8000 * units.rpm, 34 * units.deg)
+
+    // The limiter sits above the real 6000 rpm redline, so that a game can hold the engine at up to 6500 rpm.
+    ignition_module ignition_module(
+        timing_curve: timing_curve,
+        rev_limit: 6700 * units.rpm,
+        limiter_duration: 0.15)
+    ignition_module
+            .connect_wire(wires.wire1,  f1)
+            .connect_wire(wires.wire10, f10)
+            .connect_wire(wires.wire9,  f9)
+            .connect_wire(wires.wire4,  f4)
+            .connect_wire(wires.wire3,  f3)
+            .connect_wire(wires.wire6,  f6)
+            .connect_wire(wires.wire5,  f5)
+            .connect_wire(wires.wire8,  f8)
+            .connect_wire(wires.wire7,  f7)
+            .connect_wire(wires.wire2,  f2)
+
+    engine.add_ignition_module(ignition_module)
+}
+
+// Geared for a game: 1st and 2nd are the real T56's, 3rd to 6th (really 1.30 1.00 0.74 0.50) and the final drive
+// (really 3.07) are shorter.
+private node viper_gts_vehicle {
+    alias output __out:
+        vehicle(
+            mass: 1563 * units.kg,
+            drag_coefficient: 0.35,
+            cross_sectional_area: (76 * units.inch) * (47 * units.inch),
+            diff_ratio: 3.70,
+            tire_radius: 13 * units.inch,
+            rolling_resistance: 200 * units.N
+        );
+}
+
+private node viper_gts_transmission {
+    alias output __out:
+        transmission(
+            max_clutch_torque: 600 * units.lb_ft
+        )
+        .add_gear(2.66)
+        .add_gear(1.78)
+        .add_gear(1.40)
+        .add_gear(1.15)
+        .add_gear(0.84)
+        .add_gear(0.65);
+}
+
+public node main {
+    set_engine(viper_sr2_v10())
+    set_vehicle(viper_gts_vehicle())
+    set_transmission(viper_gts_transmission())
+}

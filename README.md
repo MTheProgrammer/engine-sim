@@ -37,6 +37,7 @@
 >   twin: `assets/engines/atg-video-2/03_2jz_gte.mr`).
 > - **Diesel engines**: compression ignition, an injection pump with idle and high-idle governors
 >   (`assets/engines/diesel/`).
+> - **Sports cars**: a Dodge Viper GTS, a Lamborghini Diablo VT and a Porsche 911 Turbo (`assets/engines/mcg-sports-cars/`).
 > - **Headless use** as an embedded engine sound source: the simulator, synthesizer and script compiler build
 >   without the GUI on macOS and Linux (`tools/engine_render` renders a script to a WAV file), the compiler needs no
 >   working-directory change, and a run repeats exactly for a given seed.

@@ -1,0 +1,546 @@
+// Lamborghini Diablo VT 6.0 (2000-01), 6.0 V12. Structure from atg-video-2/12_ferrari_412_t2.mr and
+// 10_lfa_v10.mr. Sources: README.md in this folder.
+//
+// Real engine (lambocars.com VT 6.0 sheet; Wikipedia "Lamborghini V12"; PistonHeads): the Bizzarrini-derived 60° V12,
+// light-alloy block with pressed-in liners, 7 main bearings, chain-driven double overhead cams per bank, 4 valves per
+// cylinder, electronically controlled variable intake valve timing. 87 x 84 mm (5,992 cc), 10.7:1. Sequential
+// multi-point injection, static ignition with a coil per cylinder, an individual throttle body per cylinder (the 5.7's
+// LIE layout, lambocars / Lamborghini). 550 hp at 7100 rpm, 620 Nm at 5500 rpm; 7500 rpm redline marked on the car.
+// Engine-sim's valvetrain has no variable cam phasing: one intake cam position between the two (guessed).
+//
+// Firing order 1-7-4-10-2-8-6-12-3-9-5-11 (Wikipedia, Lamborghini V12: the order the Aventador's engine replaced),
+// cylinders 1-6 on one bank and 7-12 on the other, k and k+6 sharing a crank pin. Even firing, every 60°:
+//   cyl   1    7    4   10    2    8    6   12    3    9    5   11
+//   deg   0   60  120  180  240  300  360  420  480  540  600  660
+// A 120° crank (six pins, mirror-symmetric: 0, 240, 120, 120, 240, 0). Engine-sim fires a bank-b0 cylinder (+30°) at
+// its pin's angle and its pin-mate on b1 (-30°) 60° later, with tdc = 90° + 30° (as the 412 T2 script does with 75°).
+
+import "engine_sim.mr"
+
+units units()
+constants constants()
+impulse_response_library ir_lib()
+label cycle(2 * 360 * units.deg)
+
+// Firing angle of each cylinder (crank degrees in the 720° cycle).
+label f1(0 * units.deg)
+label f7(60 * units.deg)
+label f4(120 * units.deg)
+label f10(180 * units.deg)
+label f2(240 * units.deg)
+label f8(300 * units.deg)
+label f6(360 * units.deg)
+label f12(420 * units.deg)
+label f3(480 * units.deg)
+label f9(540 * units.deg)
+label f5(600 * units.deg)
+label f11(660 * units.deg)
+
+private node diablo_wires {
+    output wire1: ignition_wire();
+    output wire2: ignition_wire();
+    output wire3: ignition_wire();
+    output wire4: ignition_wire();
+    output wire5: ignition_wire();
+    output wire6: ignition_wire();
+    output wire7: ignition_wire();
+    output wire8: ignition_wire();
+    output wire9: ignition_wire();
+    output wire10: ignition_wire();
+    output wire11: ignition_wire();
+    output wire12: ignition_wire();
+}
+
+// Four-valve pent-roof head. No Diablo flow figures found: the LFA V10 head's table (4 valves, 88 mm bore) scaled by
+// flow_attenuation for the Diablo's lower specific output (92 against 115 hp/L).
+private node diablo_head {
+    input intake_camshaft;
+    input exhaust_camshaft;
+    input chamber_volume: 51.5 * units.cc;  // 499.3 cc per cylinder at 10.7:1
+    input intake_runner_volume: 120 * units.cc;
+    input intake_runner_cross_section_area: 1.6 * units.inch * 1.6 * units.inch;
+    input exhaust_runner_volume: 50.0 * units.cc;
+    input exhaust_runner_cross_section_area: circle_area(1.5 * units.inch);
+
+    input flow_attenuation: 0.9;
+    input lift_scale: 1.0;
+    input flip_display: false;
+    alias output __out: head;
+
+    function intake_flow(50 * units.thou)
+    intake_flow
+        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
+        .add_flow_sample(50 * lift_scale, 58 * flow_attenuation)
+        .add_flow_sample(100 * lift_scale, 103 * flow_attenuation)
+        .add_flow_sample(150 * lift_scale, 156 * flow_attenuation)
+        .add_flow_sample(200 * lift_scale, 214 * flow_attenuation)
+        .add_flow_sample(250 * lift_scale, 249 * flow_attenuation)
+        .add_flow_sample(300 * lift_scale, 268 * flow_attenuation)
+        .add_flow_sample(350 * lift_scale, 280 * flow_attenuation)
+        .add_flow_sample(400 * lift_scale, 280 * flow_attenuation)
+        .add_flow_sample(450 * lift_scale, 281 * flow_attenuation)
+
+    function exhaust_flow(50 * units.thou)
+    exhaust_flow
+        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
+        .add_flow_sample(50 * lift_scale, 37 * flow_attenuation)
+        .add_flow_sample(100 * lift_scale, 72 * flow_attenuation)
+        .add_flow_sample(150 * lift_scale, 113 * flow_attenuation)
+        .add_flow_sample(200 * lift_scale, 160 * flow_attenuation)
+        .add_flow_sample(250 * lift_scale, 196 * flow_attenuation)
+        .add_flow_sample(300 * lift_scale, 222 * flow_attenuation)
+        .add_flow_sample(350 * lift_scale, 235 * flow_attenuation)
+        .add_flow_sample(400 * lift_scale, 245 * flow_attenuation)
+        .add_flow_sample(450 * lift_scale, 246 * flow_attenuation)
+
+    generic_cylinder_head head(
+        chamber_volume: chamber_volume,
+        intake_runner_volume: intake_runner_volume,
+        intake_runner_cross_section_area: intake_runner_cross_section_area,
+        exhaust_runner_volume: exhaust_runner_volume,
+        exhaust_runner_cross_section_area: exhaust_runner_cross_section_area,
+
+        intake_port_flow: intake_flow,
+        exhaust_port_flow: exhaust_flow,
+        valvetrain: standard_valvetrain(
+            intake_camshaft: intake_camshaft,
+            exhaust_camshaft: exhaust_camshaft
+        ),
+        flip_display: flip_display
+    )
+}
+
+// Two cams per bank (DOHC). Lobes in each bank's cylinder order (b0: 1-6, b1: 7-12) at the firing angles above.
+private node diablo_camshaft {
+    input intake_lobe_profile;
+    input exhaust_lobe_profile;
+    input intake_lobe_center: 105 * units.deg;
+    input exhaust_lobe_center: 108 * units.deg;
+    input advance: 0 * units.deg;
+    input base_radius: 0.6 * units.inch;
+
+    output intake_cam_0: _intake_cam_0;
+    output exhaust_cam_0: _exhaust_cam_0;
+
+    output intake_cam_1: _intake_cam_1;
+    output exhaust_cam_1: _exhaust_cam_1;
+
+    camshaft_parameters params (
+        advance: advance,
+        base_radius: base_radius
+    )
+
+    camshaft _intake_cam_0(params, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_0(params, lobe_profile: exhaust_lobe_profile)
+    camshaft _intake_cam_1(params, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_1(params, lobe_profile: exhaust_lobe_profile)
+
+    label rot360(360 * units.deg)
+
+    // Bank b0: cylinders 1 2 3 4 5 6
+    _exhaust_cam_0
+        .add_lobe(rot360 - exhaust_lobe_center + f1)
+        .add_lobe(rot360 - exhaust_lobe_center + f2)
+        .add_lobe(rot360 - exhaust_lobe_center + f3)
+        .add_lobe(rot360 - exhaust_lobe_center + f4)
+        .add_lobe(rot360 - exhaust_lobe_center + f5)
+        .add_lobe(rot360 - exhaust_lobe_center + f6)
+    _intake_cam_0
+        .add_lobe(rot360 + intake_lobe_center + f1)
+        .add_lobe(rot360 + intake_lobe_center + f2)
+        .add_lobe(rot360 + intake_lobe_center + f3)
+        .add_lobe(rot360 + intake_lobe_center + f4)
+        .add_lobe(rot360 + intake_lobe_center + f5)
+        .add_lobe(rot360 + intake_lobe_center + f6)
+
+    // Bank b1: cylinders 7 8 9 10 11 12
+    _exhaust_cam_1
+        .add_lobe(rot360 - exhaust_lobe_center + f7)
+        .add_lobe(rot360 - exhaust_lobe_center + f8)
+        .add_lobe(rot360 - exhaust_lobe_center + f9)
+        .add_lobe(rot360 - exhaust_lobe_center + f10)
+        .add_lobe(rot360 - exhaust_lobe_center + f11)
+        .add_lobe(rot360 - exhaust_lobe_center + f12)
+    _intake_cam_1
+        .add_lobe(rot360 + intake_lobe_center + f7)
+        .add_lobe(rot360 + intake_lobe_center + f8)
+        .add_lobe(rot360 + intake_lobe_center + f9)
+        .add_lobe(rot360 + intake_lobe_center + f10)
+        .add_lobe(rot360 + intake_lobe_center + f11)
+        .add_lobe(rot360 + intake_lobe_center + f12)
+}
+
+private node diablo_turbulence_to_flame_speed_ratio {
+    alias output __out:
+        function(5.0)
+            .add_sample(0.0, 3.0)
+            .add_sample(5.0, 1.5 * 5.0)
+            .add_sample(10.0, 1.75 * 10.0)
+            .add_sample(15.0, 2.0 * 15.0)
+            .add_sample(20.0, 2.0 * 20.0)
+            .add_sample(25.0, 2.0 * 25.0)
+            .add_sample(30.0, 2.0 * 30.0)
+            .add_sample(35.0, 2.0 * 35.0)
+            .add_sample(40.0, 2.0 * 40.0)
+            .add_sample(45.0, 2.0 * 45.0);
+}
+
+public node diablo_vt_v12 {
+    alias output __out: engine;
+
+    engine engine(
+        name: "Diablo VT 6.0 V12",
+        starter_torque: 200 * units.lb_ft,
+        starter_speed: 250 * units.rpm,
+        redline: 7500 * units.rpm,
+        throttle_gamma: 2.0,
+        fuel: fuel(
+            max_burning_efficiency: 1.0,
+            turbulence_to_flame_speed_ratio: diablo_turbulence_to_flame_speed_ratio()
+        ),
+        hf_gain: 0.01,
+        noise: 1.0,
+        jitter: 0.6,
+        simulation_frequency: 11025  // 44100 / 4: bands within 0.7 dB of 20000 (RMS 0.28)
+    )
+
+    diablo_wires wires()
+
+    label stroke(84 * units.mm)
+    label bore(87 * units.mm)
+    label rod_length(150 * units.mm)
+    label rod_mass(550 * units.g)
+    label compression_height(30 * units.mm)
+    label crank_mass(48 * units.lb)
+    label flywheel_mass(18 * units.lb)
+    label flywheel_radius(6 * units.inch)
+
+    label crank_moment(
+        1.5 * disk_moment_of_inertia(mass: crank_mass, radius: stroke)
+    )
+    label flywheel_moment(
+        disk_moment_of_inertia(mass: flywheel_mass, radius: flywheel_radius)
+    )
+    label other_moment( // four cams, chains, pulleys, damper [estimated]
+        disk_moment_of_inertia(mass: 3 * units.kg, radius: 2.0 * units.cm)
+    )
+
+    label v_angle(60 * units.deg)
+    crankshaft c0(
+        throw: stroke / 2,
+        flywheel_mass: flywheel_mass,
+        mass: crank_mass,
+        friction_torque: 15.0 * units.lb_ft,
+        moment_of_inertia:
+            crank_moment + flywheel_moment + other_moment,
+        position_x: 0.0,
+        position_y: 0.0,
+        tdc: 90 * units.deg + (v_angle / 2.0)
+    )
+
+    // Six pins, 120° crank (see the header): each pin's angle is its b0 cylinder's firing angle mod 360.
+    rod_journal rj0(angle: 0 * units.deg)    // cylinders 1, 7
+    rod_journal rj1(angle: 240 * units.deg)  // 2, 8
+    rod_journal rj2(angle: 120 * units.deg)  // 3, 9
+    rod_journal rj3(angle: 120 * units.deg)  // 4, 10
+    rod_journal rj4(angle: 240 * units.deg)  // 5, 11
+    rod_journal rj5(angle: 0 * units.deg)    // 6, 12
+    c0
+        .add_rod_journal(rj0)
+        .add_rod_journal(rj1)
+        .add_rod_journal(rj2)
+        .add_rod_journal(rj3)
+        .add_rod_journal(rj4)
+        .add_rod_journal(rj5)
+
+    piston_parameters piston_params(
+        mass: 400 * units.g,
+        compression_height: compression_height,
+        wrist_pin_position: 0.0,
+        displacement: 0.0
+    )
+
+    connecting_rod_parameters cr_params(
+        mass: rod_mass,
+        moment_of_inertia: rod_moment_of_inertia(
+            mass: rod_mass,
+            length: rod_length
+        ),
+        center_of_mass: 0.0,
+        length: rod_length
+    )
+
+    // An individual throttle per cylinder (spec) under an airbox per bank, modelled as one intake: a large plenum,
+    // short runners, high flow.
+    intake intake(
+        plenum_volume: 3.0 * units.L,
+        plenum_cross_section_area: 50.0 * units.cm2,
+        intake_flow_rate: k_carb(1200.0),
+        runner_flow_rate: k_carb(160.0),
+        runner_length: 10.0 * units.inch,
+        idle_flow_rate: k_carb(0.0),
+        idle_throttle_plate_position: 0.9971,
+        velocity_decay: 0.5
+    )
+
+    // Per bank two three-into-one manifolds (the parts catalogue's "collettore a tre vie", front and rear) joined in a
+    // Y before the catalysts; both banks then run into one large box silencer with two outlets (owner description).
+    // One system per bank; the front three's longer pipes to the Y are their primary_length below. The banks' pipes
+    // differ (one crosses over to the far side of the silencer). The exhaust sound, minimal_muffling_02, was
+    // chosen by ear, among the closest of those tried to a recording of the car's idle (average spectrum).
+    exhaust_system_parameters es_params(
+        collector_cross_section_area: circle_area(2.5 * units.inch),
+        outlet_flow_rate: k_carb(1300.0),
+        primary_tube_length: 14.0 * units.inch,
+        primary_flow_rate: k_carb(500.0),
+        velocity_decay: 1.0
+    )
+
+    exhaust_system exhaust0(
+        es_params,
+        audio_volume: 3.0,
+        length: 70 * units.inch,
+        impulse_response: ir_lib.minimal_muffling_02
+    )
+    exhaust_system exhaust1(
+        es_params,
+        audio_volume: 3.0,
+        length: 82 * units.inch,
+        impulse_response: ir_lib.minimal_muffling_02
+    )
+
+    cylinder_bank_parameters bank_params(
+        bore: bore,
+        deck_height: stroke / 2 + rod_length + compression_height
+    )
+
+    // Primary lengths beyond the shortest: each three-into-one's middle port shortest, the front manifold's run to
+    // the Y about 30 cm longer (guessed).
+    cylinder_bank b0(bank_params, angle: v_angle / 2.0)
+    cylinder_bank b1(bank_params, angle: -v_angle / 2.0)
+    b0
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj0,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire1,
+            sound_attenuation: 1.0,
+            primary_length: 36.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj1,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire2,
+            sound_attenuation: 1.0,
+            primary_length: 30.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj2,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire3,
+            sound_attenuation: 1.0,
+            primary_length: 36.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj3,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire4,
+            sound_attenuation: 1.0,
+            primary_length: 6.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj4,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire5,
+            sound_attenuation: 1.0,
+            primary_length: 0.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj5,
+            intake: intake,
+            exhaust_system: exhaust0,
+            ignition_wire: wires.wire6,
+            sound_attenuation: 1.0,
+            primary_length: 6.0 * units.cm
+        )
+        .set_cylinder_head(
+            diablo_head(
+                intake_camshaft: camshaft.intake_cam_0,
+                exhaust_camshaft: camshaft.exhaust_cam_0,
+                flip_display: true)
+        )
+    b1
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj0,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire7,
+            sound_attenuation: 1.0,
+            primary_length: 36.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj1,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire8,
+            sound_attenuation: 1.0,
+            primary_length: 30.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj2,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire9,
+            sound_attenuation: 1.0,
+            primary_length: 36.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj3,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire10,
+            sound_attenuation: 1.0,
+            primary_length: 6.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj4,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire11,
+            sound_attenuation: 1.0,
+            primary_length: 0.0 * units.cm
+        )
+        .add_cylinder(
+            piston: piston(piston_params, blowby: k_28inH2O(0.0)),
+            connecting_rod: connecting_rod(cr_params),
+            rod_journal: rj5,
+            intake: intake,
+            exhaust_system: exhaust1,
+            ignition_wire: wires.wire12,
+            sound_attenuation: 1.0,
+            primary_length: 6.0 * units.cm
+        )
+        .set_cylinder_head(
+            diablo_head(
+                intake_camshaft: camshaft.intake_cam_1,
+                exhaust_camshaft: camshaft.exhaust_cam_1)
+        )
+
+    engine
+        .add_cylinder_bank(b0)
+        .add_cylinder_bank(b1)
+
+    engine.add_crankshaft(c0)
+
+    // No published cam data: a mild road DOHC profile for peak power at 7100 rpm (guessed).
+    harmonic_cam_lobe intake_lobe(
+        duration_at_50_thou: 236 * units.deg,
+        gamma: 1.1,
+        lift: 10.5 * units.mm,
+        steps: 256
+    )
+
+    harmonic_cam_lobe exhaust_lobe(
+        duration_at_50_thou: 232 * units.deg,
+        gamma: 1.1,
+        lift: 10.0 * units.mm,
+        steps: 256
+    )
+
+    diablo_camshaft camshaft(
+        intake_lobe_profile: intake_lobe,
+        exhaust_lobe_profile: exhaust_lobe,
+        intake_lobe_center: 105 * units.deg,
+        exhaust_lobe_center: 108 * units.deg,
+        base_radius: 0.6 * units.inch
+    )
+
+    function timing_curve(1000 * units.rpm)
+    timing_curve
+        .add_sample(0000 * units.rpm, 10 * units.deg)
+        .add_sample(1000 * units.rpm, 10 * units.deg)
+        .add_sample(2000 * units.rpm, 20 * units.deg)
+        .add_sample(3000 * units.rpm, 28 * units.deg)
+        .add_sample(4000 * units.rpm, 34 * units.deg)
+        .add_sample(5000 * units.rpm, 36 * units.deg)
+        .add_sample(6000 * units.rpm, 36 * units.deg)
+        .add_sample(7000 * units.rpm, 36 * units.deg)
+        .add_sample(8000 * units.rpm, 36 * units.deg)
+
+    ignition_module ignition_module(
+        timing_curve: timing_curve,
+        rev_limit: 7800 * units.rpm,
+        limiter_duration: 0.1)
+    ignition_module
+            .connect_wire(wires.wire1,  f1)
+            .connect_wire(wires.wire7,  f7)
+            .connect_wire(wires.wire4,  f4)
+            .connect_wire(wires.wire10, f10)
+            .connect_wire(wires.wire2,  f2)
+            .connect_wire(wires.wire8,  f8)
+            .connect_wire(wires.wire6,  f6)
+            .connect_wire(wires.wire12, f12)
+            .connect_wire(wires.wire3,  f3)
+            .connect_wire(wires.wire9,  f9)
+            .connect_wire(wires.wire5,  f5)
+            .connect_wire(wires.wire11, f11)
+
+    engine.add_ignition_module(ignition_module)
+}
+
+// The real five-speed's ratios; a final drive of 3.90 is about the real one, 2.41 behind the transfer ratio.
+private node diablo_vt_vehicle {
+    alias output __out:
+        vehicle(
+            mass: 1575 * units.kg,
+            drag_coefficient: 0.31,
+            cross_sectional_area: (80 * units.inch) * (44 * units.inch),
+            diff_ratio: 3.90,
+            tire_radius: 13 * units.inch,
+            rolling_resistance: 200 * units.N
+        );
+}
+
+private node diablo_vt_transmission {
+    alias output __out:
+        transmission(
+            max_clutch_torque: 600 * units.lb_ft
+        )
+        .add_gear(2.313)
+        .add_gear(1.524)
+        .add_gear(1.125)
+        .add_gear(0.889)
+        .add_gear(0.676);
+}
+
+public node main {
+    set_engine(diablo_vt_v12())
+    set_vehicle(diablo_vt_vehicle())
+    set_transmission(diablo_vt_transmission())
+}
