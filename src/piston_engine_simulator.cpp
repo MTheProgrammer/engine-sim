@@ -176,6 +176,11 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
     initializeSynthesizer();
     initializeSound();
     initializePipes();
+    for (int i = 0; i < cylinderCount; ++i) {
+        CombustionChamber *chamber = m_engine->getChamber(i);
+        chamber->setPipeTuning(
+            chamber->getCylinderHead()->getExhaustSystem(chamber->getPiston()->getCylinderIndex())->getPipeTuning());
+    }
 }
 
 // What the synthesizer needs to know of the engine: its size, its pipes, and how loud its exhaust gets.
@@ -219,6 +224,7 @@ void PistonEngineSimulator::initializeSound() {
     audio.blockVolume = static_cast<float>(m_engine->getInitialBlockVolume());
     audio.intakeVolume = static_cast<float>(m_engine->getInitialIntakeVolume());
     audio.pipeVolume = static_cast<float>(m_engine->getInitialPipeVolume());
+    audio.mechanicalVolume = static_cast<float>(m_engine->getInitialMechanicalVolume());
     synthesizer().setAudioParameters(audio);
 }
 
@@ -249,7 +255,67 @@ void PistonEngineSimulator::initializePipes() {
         pipes.portFlow.assign(pipes.cylinders.size(), 0.0);
         pipes.waves.initialize(
             params, static_cast<double>(getSimulationFrequency()), static_cast<uint32_t>(i + 1));
+        params.portReflection = 1.0;
+        pipes.tuning.initialize(
+            params, static_cast<double>(getSimulationFrequency()), static_cast<uint32_t>(i + 1));
+        pipes.meanPressure = m_engine->getExhaustSystem(static_cast<int>(i))->getSystem()->pressure();
     }
+}
+
+// Two impacts, each when it happens in the simulated engine:
+//   - a valve meeting its seat, as hard as it still falls when it is almost shut;
+//   - the piston's slap. The slanted rod presses it to one side of the cylinder while the gas pushes it down, to the
+//     other once the rod has passed the axis. It crosses the clearance under a force that grows from zero at a
+//     steady rate F', in the time t of clearance = F' t^3 / 6m, and lands at F' t^2 / 2m. A force smaller than the
+//     piston's weight does not move it: in an engine at rest there is only the solver's jitter.
+// However hard it is, an impact is not louder than Loudest.
+void PistonEngineSimulator::addImpacts(int cylinder, EngineNoiseInput *noise) {
+    constexpr double AlmostShut = units::distance(0.1, units::mm);
+    constexpr double Clearance = units::distance(0.04, units::mm);
+    constexpr double HardSeating = 1.0 * units::m / units::sec;
+    constexpr double HardSlap = 0.25 * units::kg * units::m / units::sec;
+    constexpr double Loudest = 2.0;
+    constexpr double Gravity = 9.81 * units::m / (units::sec * units::sec);
+    constexpr double Variation = 0.3;                       // from one impact to the next
+    constexpr double ReferenceStep = 1.0E-4 * units::sec;   // an impact lasts one step: its area stays
+
+    const double timestep = getTimestep();
+    const int place = cylinder % EngineNoiseInput::Places;
+    Piston *piston = m_engine->getPiston(cylinder);
+    const CylinderBank *bank = piston->getCylinderBank();
+    CylinderHead *head = m_engine->getHead(bank->getIndex());
+    Impacts &last = m_impacts[static_cast<size_t>(cylinder)];
+    const auto impact = [&](double strength) {
+        return static_cast<float>(
+            Loudest * std::tanh(strength / Loudest) * (1 + Variation * m_impactNoise.bipolar()) * ReferenceStep / timestep);
+    };
+
+    const auto valve = [&](double lift, double *lastLift) {
+        if (*lastLift > AlmostShut && lift <= AlmostShut) {
+            noise->valves[place] += impact((*lastLift - lift) / timestep / HardSeating);
+        }
+        *lastLift = lift;
+    };
+    valve(head->intakeValveLift(piston->getCylinderIndex()), &last.intakeLift);
+    valve(head->exhaustValveLift(piston->getCylinderIndex()), &last.exhaustLift);
+
+    ConnectingRod *rod = piston->getRod();
+    double x0, y0, x1, y1;
+    rod->m_body.localToWorld(0, rod->getBigEndLocal(), &x0, &y0);
+    rod->m_body.localToWorld(0, rod->getLittleEndLocal(), &x1, &y1);
+    const double slant = ((x1 - x0) * bank->getDy() - (y1 - y0) * bank->getDx()) / rod->getLength();
+    const double gauge = m_engine->getChamber(cylinder)->m_system.pressure() - units::pressure(1.0, units::atm);
+    const double sideForce = gauge * bank->boreSurfaceArea() * slant;
+    if (std::abs(sideForce) > piston->getMass() * Gravity) {
+        const int side = (sideForce > 0) ? 1 : -1;
+        if (side == -last.side) {
+            const double rate = std::abs(sideForce - last.sideForce) / timestep;
+            const double time = std::cbrt(6 * piston->getMass() * Clearance / rate);
+            noise->pistons[place] += impact(rate * time * time / 2 / HardSlap);
+        }
+        last.side = side;
+    }
+    last.sideForce = sideForce;
 }
 
 double PistonEngineSimulator::exhaustGain(int cylinder) const {
@@ -261,6 +327,42 @@ double PistonEngineSimulator::exhaustGain(int cylinder) const {
         * head->getSoundAttenuation(piston->getCylinderIndex())
         * exhaust->getAudioVolume()
         / (m_engine->getCylinderCount() * length * length);
+}
+
+void PistonEngineSimulator::setPipeTuning(bool tuned) {
+    for (int i = 0; i < m_engine->getCylinderCount(); ++i) m_engine->getChamber(i)->setPipeTuning(tuned);
+    initializePipes();
+}
+
+// After the gas has moved for a step: the waves its flow made, and those that come back for the next.
+void PistonEngineSimulator::updatePipeTuning() {
+    constexpr double MeanPressureTime = 0.1 * units::sec;
+
+    const double timestep = getTimestep();
+    for (size_t i = 0; i < m_pipes.size(); ++i) {
+        Pipes &pipes = m_pipes[i];
+        if (pipes.cylinders.empty() || !m_engine->getChamber(pipes.cylinders[0])->getPipeTuning()) continue;
+
+        const double pressure = m_engine->getExhaustSystem(static_cast<int>(i))->getSystem()->pressure();
+        pipes.meanPressure += timestep / (MeanPressureTime + timestep) * (pressure - pipes.meanPressure);
+
+        // ExhaustPipes is of waves about one atmosphere: they scale with the pressure they travel in.
+        const double scale = pipes.meanPressure / units::pressure(1.0, units::atm);
+        double temperature = 0;
+        for (size_t j = 0; j < pipes.cylinders.size(); ++j) {
+            CombustionChamber *chamber = m_engine->getChamber(pipes.cylinders[j]);
+            pipes.portFlow[j] = chamber->takePipeFlow() / timestep;
+            temperature += chamber->m_exhaustRunnerAndPrimary.temperature() / static_cast<double>(pipes.cylinders.size());
+        }
+        pipes.tuning.step(pipes.portFlow.data(), temperature);
+        for (size_t j = 0; j < pipes.cylinders.size(); ++j) {
+            CombustionChamber::PipeState state;
+            state.wave = scale * pipes.tuning.returning(j);
+            state.meanPressure = pipes.meanPressure;
+            state.soundSpeed = pipes.tuning.soundSpeed();
+            m_engine->getChamber(pipes.cylinders[j])->setPipeState(state);
+        }
+    }
 }
 
 double PistonEngineSimulator::getAverageOutputSignal() const {
@@ -319,6 +421,7 @@ void PistonEngineSimulator::placeAndInitialize() {
         );
     }
     initializeDelayFilters();
+    m_impacts.assign(static_cast<size_t>(cylinderCount), Impacts());
 
     m_engine->getIgnitionModule()->reset();
 
@@ -424,6 +527,8 @@ void PistonEngineSimulator::simulateStep_() {
         }
     }
 
+    updatePipeTuning();
+
     // A diesel has no throttle: its turbo always sees an open intake (no blow-off; boost follows the exhaust).
     const double throttleOpening = compressionIgnition ? 1.0 : pedal;
     for (int i = 0; i < m_engine->getTurbochargerCount(); ++i) {
@@ -470,6 +575,7 @@ void PistonEngineSimulator::destroy() {
     m_turboControls.clear();
     m_pipes.clear();
     m_pipeSamples.clear();
+    m_impacts.clear();
 
     Simulator::destroy();  // the system itself, the synthesizer and the dyno samples
 }
@@ -549,6 +655,8 @@ void PistonEngineSimulator::writeToSynthesizer() {
         }
         noise.induction = static_cast<float>((m_airFlow[1] - lastAirFlow) / timestep / PerMillisecond);
         noise.airFlow = static_cast<float>(m_airFlow[1]);
+        for (int i = 0; i < cylinderCount; ++i) addImpacts(i, &noise);
+        noise.speed = static_cast<float>(m_engine->getSpeed() / (2 * constants::pi));
     }
     std::copy(std::begin(gasPressure), std::end(gasPressure), m_lastGasPressure);
     m_gasPressureKnown = true;

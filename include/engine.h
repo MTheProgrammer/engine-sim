@@ -53,6 +53,7 @@ class Engine : public Part {
             // Sound beside the exhaust's, and how far the exhaust's level is evened out (Synthesizer).
             double initialLeveling = 0.75;
             double initialBlockVolume = 1.0;
+            double initialMechanicalVolume = 1.0;
             double initialIntakeVolume = 1.0;
             double initialPipeVolume = 1.0;
         };
@@ -139,6 +140,7 @@ class Engine : public Part {
         double getInitialJitter() const { return m_initialJitter; }
         double getInitialLeveling() const { return m_initialLeveling; }
         double getInitialBlockVolume() const { return m_initialBlockVolume; }
+        double getInitialMechanicalVolume() const { return m_initialMechanicalVolume; }
         double getInitialIntakeVolume() const { return m_initialIntakeVolume; }
         double getInitialPipeVolume() const { return m_initialPipeVolume; }
 
@@ -176,6 +178,7 @@ class Engine : public Part {
         double m_initialJitter;
         double m_initialLeveling;
         double m_initialBlockVolume;
+        double m_initialMechanicalVolume;
         double m_initialIntakeVolume;
         double m_initialPipeVolume;
 

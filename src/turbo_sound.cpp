@@ -76,7 +76,7 @@ float TurboSound::noise() {
     return static_cast<float>(m_noiseState) * (2.0f / 4294967295.0f) - 1.0f;
 }
 
-float TurboSound::render(const TurboControls &c) {
+float TurboSound::render(const TurboControls &c, float *wastegateOutput) {
     const float shaft = std::clamp(c.shaftSpeed, 0.0f, 1.2f);
 
     // Whine: the compressor's tone and its octave, with a slow wander in level as the flow is never quite steady.
@@ -109,5 +109,6 @@ float TurboSound::render(const TurboControls &c) {
     // Wastegate: high hiss while it bypasses exhaust.
     const float wastegate = m_wastegate.f(n) * 0.4f * std::max(c.wastegate, 0.0f);
 
+    if (wastegateOutput != nullptr) *wastegateOutput = wastegate;
     return whine + whoosh + blowOff + flutter + wastegate;
 }

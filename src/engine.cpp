@@ -36,6 +36,7 @@ Engine::Engine() {
     m_initialNoise = 1.0;
     m_initialLeveling = 0.75;
     m_initialBlockVolume = 1.0;
+    m_initialMechanicalVolume = 1.0;
     m_initialIntakeVolume = 1.0;
     m_initialPipeVolume = 1.0;
 }
@@ -64,6 +65,7 @@ void Engine::initialize(const Parameters &params) {
     m_initialNoise = params.initialNoise;
     m_initialLeveling = params.initialLeveling;
     m_initialBlockVolume = params.initialBlockVolume;
+    m_initialMechanicalVolume = params.initialMechanicalVolume;
     m_initialIntakeVolume = params.initialIntakeVolume;
     m_initialPipeVolume = params.initialPipeVolume;
 

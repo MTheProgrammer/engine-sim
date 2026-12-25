@@ -13,7 +13,8 @@
 // of unequal length. A strong wave steepens on its way (its crest travels faster than its foot), which gives the
 // rasp of an engine under load, and the gas rushing out of the end hisses.
 //
-// One way only: the waves are driven by the simulated gas and do not act back on the cylinders.
+// The waves are driven by the simulated gas. They act back on the cylinders where the simulator says so
+// (PistonEngineSimulator::setPipeTuning).
 class ExhaustPipes {
     public:
         struct Parameters {
@@ -21,6 +22,7 @@ class ExhaustPipes {
             double headerArea = 1.0E-3;         // m^2
             double tailpipeLength = 3.0;        // m
             double tailpipeArea = 2.0E-3;       // m^2
+            double portReflection = 0.85;       // of a returning wave; 1 when portFlow answers to it (returning())
         };
 
     public:
@@ -30,6 +32,11 @@ class ExhaustPipes {
         // temperature: of the gas in the headers (K). Returns the sound pressure at some distance from the open end:
         // the change of the flow out of it, as the pressure (Pa) of a wave of 200 Hz in a pipe of 81 cm^2.
         double step(const double *portFlow, double temperature);
+
+        // The wave (Pa) that comes back up a header to its port in the next step.
+        double returning(size_t header) const { return m_atPort[header]; }
+
+        double soundSpeed() const { return m_soundSpeed; }  // in the headers (m/s)
 
     protected:
         // Of a jet at this speed (m/s), in the units of step(). soundSpeed: in its gas.

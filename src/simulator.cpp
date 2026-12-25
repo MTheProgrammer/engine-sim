@@ -150,6 +150,10 @@ double Simulator::getTotalExhaustFlow() const {
     return 0.0;
 }
 
+int Simulator::readAudioOutput(int samples, const Synthesizer::AudioSources &sources) {
+    return m_synthesizer.readAudioOutput(samples, sources);
+}
+
 int Simulator::readAudioOutput(int samples, int16_t *target) {
     return m_synthesizer.readAudioOutput(samples, target);
 }

@@ -80,6 +80,8 @@ class GasSystem {
         void dissipateVelocity(double dt, double timeConstant);
 
         static double flow(const FlowParameters &params);
+        // Moves n mol from this system to another as they are; negative: from the other to this one.
+        void transfer(GasSystem *to, double n);
         double flow(double k_flow, double dt, double P_env, double T_env, const Mix &mix = {});
 
         double pressureEquilibriumMaxFlow(const GasSystem *b) const;

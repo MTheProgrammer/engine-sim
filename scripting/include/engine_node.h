@@ -189,6 +189,7 @@ namespace es_script {
             addInput("noise", &m_parameters.initialNoise);
             addInput("leveling", &m_parameters.initialLeveling);
             addInput("block_volume", &m_parameters.initialBlockVolume);
+            addInput("mechanical_volume", &m_parameters.initialMechanicalVolume);
             addInput("intake_volume", &m_parameters.initialIntakeVolume);
             addInput("pipe_volume", &m_parameters.initialPipeVolume);
 

@@ -137,6 +137,7 @@ private node _engine => __engine_sim__engine {
     input noise [float];
     input leveling [float];
     input block_volume [float];
+    input mechanical_volume [float];
     input intake_volume [float];
     input pipe_volume [float];
 
@@ -165,6 +166,7 @@ public node engine {
     input noise: 1.0;
     input leveling: 0.75;                       // 1: the exhaust as loud at idle as at full load, 0: as simulated
     input block_volume: 1.0;                    // combustion noise (a diesel's clatter)
+    input mechanical_volume: 1.0;               // valves closing, pistons slapping, the timing drive
     input intake_volume: 1.0;
     input pipe_volume: 1.0;                     // the pressure waves in the exhaust pipes, beside its impulse response
 
@@ -188,6 +190,7 @@ public node engine {
             noise: noise,
             leveling: leveling,
             block_volume: block_volume,
+            mechanical_volume: mechanical_volume,
             intake_volume: intake_volume,
             pipe_volume: pipe_volume
         );
@@ -745,6 +748,7 @@ public node exhaust_system_parameters {
     input audio_volume: 1.0;
     input velocity_decay: 1.0;
     input afterburn: 1.0;                       // crackle on the overrun: how readily unburnt fuel lights (0: never)
+    input pipe_tuning: 0.0;                     // 1: the waves in the pipes act on the cylinders (headers shape the torque)
 }
 
 private node _exhaust_system => __engine_sim__exhaust_system {
@@ -757,6 +761,7 @@ private node _exhaust_system => __engine_sim__exhaust_system {
     input audio_volume [float];
     input velocity_decay [float];
     input afterburn [float];
+    input pipe_tuning [float];
     input impulse_response [impulse_response];
     input turbo [turbocharger_channel];
     alias output __out [exhaust_system_channel];
@@ -773,6 +778,7 @@ public node exhaust_system {
     input audio_volume: parameters.audio_volume;
     input velocity_decay: parameters.velocity_decay;
     input afterburn: parameters.afterburn;
+    input pipe_tuning: parameters.pipe_tuning;
     input impulse_response;
     input turbo: no_turbocharger();
     alias output __out [_exhaust_system]:
@@ -786,6 +792,7 @@ public node exhaust_system {
             audio_volume: audio_volume,
             velocity_decay: velocity_decay,
             afterburn: afterburn,
+            pipe_tuning: pipe_tuning,
             impulse_response: impulse_response,
             turbo: turbo
         );

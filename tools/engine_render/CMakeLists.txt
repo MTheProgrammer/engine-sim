@@ -87,6 +87,11 @@ target_compile_definitions(engine_render PRIVATE
     ENGINE_SIM_ES_DIR="${ENGINE_SIM_ROOT}/es" ENGINE_SIM_ASSETS_DIR="${ENGINE_SIM_ROOT}/assets")
 target_link_libraries(engine_render PRIVATE engine_sim_headless_run engine_sim_warnings)
 
+add_executable(engine_torque torque.cpp)
+target_compile_definitions(engine_torque PRIVATE
+    ENGINE_SIM_ES_DIR="${ENGINE_SIM_ROOT}/es" ENGINE_SIM_ASSETS_DIR="${ENGINE_SIM_ROOT}/assets")
+target_link_libraries(engine_torque PRIVATE engine_sim_headless_run engine_sim_warnings)
+
 # The unit tests (test/*.cpp, googletest) against the same headless core, and end-to-end runs of real engines.
 # -DENGINE_SIM_TESTS=OFF builds the renderer alone (googletest is downloaded at configure time).
 option(ENGINE_SIM_TESTS "Build the unit and end-to-end tests" ON)

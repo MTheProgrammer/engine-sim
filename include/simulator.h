@@ -40,6 +40,7 @@ public:
     bool simulateStep();
     virtual double getTotalExhaustFlow() const;
     int readAudioOutput(int samples, int16_t *target);
+    int readAudioOutput(int samples, const Synthesizer::AudioSources &sources);
     virtual void endFrame();
     virtual void destroy();
 

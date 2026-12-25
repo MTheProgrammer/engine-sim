@@ -335,6 +335,35 @@ TEST(SynthesizerTests, ExhaustPipesCarryAndReflectAPulse) {
     EXPECT_LT(pipeRms(x, 8000, 10000), 0.01 * pipeRms(x, 45, 100));
 }
 
+TEST(SynthesizerTests, ALongerHeaderReturnsItsWaveLater) {
+    // A pulse down a header comes back from the collector as a suction, after twice the header's length.
+    const auto suctionAt = [](double length) {
+        constexpr double Rate = 20000;
+        ExhaustPipes::Parameters params;
+        params.headerLengths = { length, length, length, length };
+        params.headerArea = 1.0E-3;
+        params.tailpipeArea = 2.0E-3;
+        params.tailpipeLength = 5.0;
+        params.portReflection = 1.0;
+        ExhaustPipes pipes;
+        pipes.initialize(params, Rate, 1);
+        double lowest = 0;
+        int at = 0;
+        for (int i = 0; i < 300; ++i) {
+            const double flow[4] = { (i < 10) ? 0.05 : 0.0, 0, 0, 0 };
+            pipes.step(flow, 800);
+            if (pipes.returning(0) < lowest) {
+                lowest = pipes.returning(0);
+                at = i;
+            }
+        }
+        EXPECT_LT(lowest, -1000.0);
+        return at / Rate;
+    };
+    const double near = suctionAt(0.4), far = suctionAt(1.0);
+    EXPECT_NEAR((far - near) * 0.5 * std::sqrt(1.4 * 287 * 300), 0.6, 0.25);  // the gas is still cold
+}
+
 TEST(SynthesizerTests, ExhaustPipesHissWithTheFlowAndStayBounded) {
     ExhaustPipes::Parameters params;
     params.headerLengths = { 0.6, 0.9, 1.2 };
@@ -397,12 +426,41 @@ TEST(SynthesizerTests, KnocksSoundUnlikeEachOther) {
     EXPECT_GT(likeness(0, 0, 1.0f), 0.98);   // a petrol engine's burn is smooth
 }
 
+TEST(SynthesizerTests, MechanicalNoiseFollowsItsImpacts) {
+    // The rms of one second of it, with impacts at the rate of an engine at `speed` revolutions per second.
+    const auto level = [](float valve, float piston, float speed, bool *other = nullptr) {
+        EngineNoise noise;
+        double sum = 0;
+        for (int i = 0; i < 44100; ++i) {
+            EngineNoiseInput input;
+            if (i % 2205 < 4) {
+                input.valves[(i / 2205) % EngineNoiseInput::Places] = valve;
+                input.pistons[(i / 2205) % EngineNoiseInput::Places] = piston;
+            }
+            input.speed = speed;
+            const EngineNoise::Output o = noise.render(input);
+            if (other != nullptr) *other = *other || o.block != 0 || o.intake != 0;
+            sum += double(o.mechanical) * o.mechanical;
+        }
+        return std::sqrt(sum / 44100);
+    };
+    EXPECT_EQ(level(0, 0, 0), 0.0);
+    bool other = false;
+    EXPECT_GT(level(1, 0, 0, &other), 0.0);
+    EXPECT_FALSE(other);  // it leaves the other two sounds alone
+    EXPECT_NEAR(level(2, 0, 0) / level(1, 0, 0), 2.0, 0.01);
+    EXPECT_GT(level(0, 1, 0), 0.0);
+    EXPECT_GT(level(0, 0, 100), 2 * level(0, 0, 50));
+    EXPECT_EQ(level(0, 0, -50), level(0, 0, 50));  // whichever way the crank turns
+}
+
 TEST(SynthesizerTests, EngineNoiseHasItsOwnVolumes) {
     // With a silent exhaust, the engine is heard by its noise, and not at all with its volumes at zero.
     for (const float volume : { 0.0f, 1.0f }) {
         Synthesizer::Parameters params = standardParameters(1);
         params.initialAudioParameters.blockVolume = volume;
         params.initialAudioParameters.intakeVolume = volume;
+        params.initialAudioParameters.mechanicalVolume = volume;
         Synthesizer synth;
         synth.initialize(params);
         setIdentityImpulseResponses(synth, 1);
@@ -410,6 +468,7 @@ TEST(SynthesizerTests, EngineNoiseHasItsOwnVolumes) {
             const double exhaust = 0;
             EngineNoiseInput noise;
             noise.knock[0] = (i % 200 < 5) ? 50.0f : 0.0f;
+            noise.valves[0] = (i % 200 == 9) ? 1.0f : 0.0f;
             noise.airFlow = 5.0f;
             synth.writeInput(&exhaust, nullptr, &noise);
         }
@@ -418,4 +477,46 @@ TEST(SynthesizerTests, EngineNoiseHasItsOwnVolumes) {
         else EXPECT_GT(level, 50.0);
         synth.destroy();
     }
+}
+
+TEST(SynthesizerTests, SourcesAddUpToTheMix) {
+    Synthesizer::Parameters params = standardParameters(1);
+    params.turboCount = 1;
+    Synthesizer synth;
+    synth.initialize(params);
+    setIdentityImpulseResponses(synth, 1);
+    for (int i = 0; i < 3000; ++i) {
+        const double exhaust = 2000.0 * std::sin(0.06 * i);
+        TurboControls turbo;
+        turbo.shaftSpeed = 0.8f;
+        turbo.whine = turbo.whoosh = turbo.wastegate = 0.5f;
+        EngineNoiseInput noise;
+        noise.knock[1] = (i % 200 < 5) ? 50.0f : 0.0f;
+        noise.airFlow = 5.0f;
+        synth.writeInput(&exhaust, &turbo, &noise);
+    }
+    synth.endInputBlock();
+    synth.renderAudio();
+
+    constexpr int Count = 1500;
+    std::vector<int16_t> mix(Count), exhaust(Count), intake(Count), engine(Count);
+    Synthesizer::AudioSources sources;
+    sources.mix = mix.data();
+    sources.exhaust = exhaust.data();
+    sources.intake = intake.data();
+    sources.engine = engine.data();
+    ASSERT_EQ(synth.readAudioOutput(Count, sources), Count);
+    for (int i = 0; i < Count; ++i) ASSERT_NEAR(mix[i], exhaust[i] + intake[i] + engine[i], 2);
+    for (const std::vector<int16_t> &source : { exhaust, intake, engine }) EXPECT_GT(rms(source), 10.0);
+
+    // What is left out is still taken from the stream, and past its end there is silence.
+    sources = Synthesizer::AudioSources();
+    std::fill(engine.begin(), engine.end(), int16_t(123));
+    sources.engine = engine.data();
+    const int left = synth.readAudioOutput(Count, sources);
+    ASSERT_LT(left, Count);
+    EXPECT_EQ(engine[Count - 1], 0);
+    EXPECT_EQ(synth.readAudioOutput(Count, mix.data()), 0);
+
+    synth.destroy();
 }

@@ -1,8 +1,10 @@
 // Headless renderer: an engine script through the simulator and synthesizer, to a WAV file.
 //
 //   engine_render <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]
-//                 [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V] [--pipe V]
+//                 [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--intake V] [--pipe V]
+//                 [--sources PREFIX]
 //
+// --sources also writes PREFIX_exhaust.wav, PREFIX_intake.wav and PREFIX_engine.wav (Synthesizer::AudioSources).
 // The second line's options override the script's sound settings (Synthesizer::AudioParameters).
 //
 // <engine.mr> is a script with a `main` node (set_engine / set_vehicle / set_transmission), as a path relative to
@@ -28,24 +30,26 @@
 
 int main(int argc, char **argv) {
     const char *usage = "usage: %s <engine.mr> <out.wav> [--scenario pull|idle|diesel|free] [--seed N] [--report S]\n"
-        "    [--volume V] [--leveling V] [--muffling V] [--block V] [--intake V] [--pipe V]\n";
+        "    [--volume V] [--leveling V] [--muffling V] [--block V] [--mechanical V] [--intake V] [--pipe V]\n"
+        "    [--sources PREFIX]\n";
     if (argc < 3) {
         std::fprintf(stderr, usage, argv[0]);
         return 2;
     }
     const std::string script = argv[1], outPath = argv[2];
-    std::string scenarioName = "pull";
+    std::string scenarioName = "pull", sourcesPrefix;
     unsigned seed = 1;
     double reportInterval = 1.0;
     using Audio = Synthesizer::AudioParameters;
     const struct { const char *name; float Audio::*parameter; } audioOptions[] = {
         {"--volume", &Audio::volume}, {"--leveling", &Audio::leveling}, {"--muffling", &Audio::turboMuffling},
-        {"--block", &Audio::blockVolume}, {"--intake", &Audio::intakeVolume},
+        {"--block", &Audio::blockVolume}, {"--mechanical", &Audio::mechanicalVolume}, {"--intake", &Audio::intakeVolume},
         {"--pipe", &Audio::pipeVolume},
     };
     std::vector<std::pair<float Audio::*, float>> overrides;
     for (int i = 3; i + 1 < argc; i += 2) {
         if (std::strcmp(argv[i], "--scenario") == 0) scenarioName = argv[i + 1];
+        else if (std::strcmp(argv[i], "--sources") == 0) sourcesPrefix = argv[i + 1];
         else if (std::strcmp(argv[i], "--seed") == 0) seed = static_cast<unsigned>(std::atoi(argv[i + 1]));
         else if (std::strcmp(argv[i], "--report") == 0) reportInterval = std::atof(argv[i + 1]);
         else {
@@ -109,6 +113,17 @@ int main(int argc, char **argv) {
     if (!wav::write(outPath, out, headless::AudioSampleRate)) {
         std::fprintf(stderr, "cannot write %s\n", outPath.c_str());
         return 1;
+    }
+    if (!sourcesPrefix.empty()) {
+        const std::pair<const char *, const std::vector<int16_t> *> sources[] = {
+            {"_exhaust.wav", &run.exhaustAudio()}, {"_intake.wav", &run.intakeAudio()}, {"_engine.wav", &run.engineAudio()},
+        };
+        for (const auto &[suffix, samples] : sources) {
+            if (!wav::write(sourcesPrefix + suffix, *samples, headless::AudioSampleRate)) {
+                std::fprintf(stderr, "cannot write %s%s\n", sourcesPrefix.c_str(), suffix);
+                return 1;
+            }
+        }
     }
     std::printf("wrote %s: %.2f s of audio, peak %d, clipped samples %zu; %.2f s simulated in %.2f s (%.1f x real "
         "time)\n", outPath.c_str(), double(out.size()) / headless::AudioSampleRate, peak, clipped, simulated, wall,

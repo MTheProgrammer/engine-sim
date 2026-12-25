@@ -7,6 +7,7 @@
 #include "delay_filter.h"
 #include "exhaust_pipes.h"
 #include "derivative_filter.h"
+#include "random.h"
 #include "turbo_sound.h"
 #include "vehicle_drag_constraint.h"
 
@@ -31,6 +32,15 @@ class PistonEngineSimulator : public Simulator {
 
         virtual double getAverageOutputSignal() const override;
 
+        // Whether the waves in the exhaust pipes act back on the cylinders, for every exhaust system. A loaded engine
+        // starts with what its script says (pipe_tuning of exhaust_system).
+        void setPipeTuning(bool tuned);
+
+        // The pressure that the waves in an exhaust system's pipes travel at, over about 0.1 s.
+        double getMeanExhaustPressure(int exhaustSystem) const {
+            return m_pipes[static_cast<size_t>(exhaustSystem)].meanPressure;
+        }
+
         DerivativeFilter m_derivativeFilter;
 
     protected:
@@ -42,6 +52,7 @@ class PistonEngineSimulator : public Simulator {
         void initializeDelayFilters();
         void initializeSound();
         void initializePipes();
+        void updatePipeTuning();
         double exhaustGain(int cylinder) const;  // a cylinder's exhaust pressure (Pa) to the synthesizer's input
         void placeCylinder(int i);
 
@@ -60,6 +71,8 @@ class PistonEngineSimulator : public Simulator {
 
         struct Pipes {
             ExhaustPipes waves;
+            ExhaustPipes tuning;            // those that act on the cylinders, driven by the flow they allow
+            double meanPressure = 0;        // in the collector, over many cycles
             std::vector<int> cylinders;     // that this exhaust system serves
             std::vector<double> portFlow;   // this step's, one per cylinder of these
             double gain = 0;                // Pa to the synthesizer's input
@@ -72,6 +85,17 @@ class PistonEngineSimulator : public Simulator {
         double m_lastGasPressure[EngineNoiseInput::Places];  // summed over the cylinders there, Pa
         bool m_gasPressureKnown;    // the last step's
         double m_airFlow[2];        // into the intakes, mol/s: smoothed once and twice
+
+        // What strikes the block in a cylinder: its valves, and its piston on the wall.
+        struct Impacts {
+            double intakeLift = 0, exhaustLift = 0;  // the last step's
+            double sideForce = 0;                    // likewise, of the gas on the piston
+            int side = 0;                            // of the cylinder the piston is on: 1, -1 or not known yet
+        };
+        std::vector<Impacts> m_impacts;  // one per cylinder
+        Random m_impactNoise;
+
+        void addImpacts(int cylinder, EngineNoiseInput *noise);
 
         int m_fluidSimulationSteps;
 };

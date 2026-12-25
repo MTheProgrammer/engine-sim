@@ -55,6 +55,11 @@ namespace {
         const float y = kLimiterKnee + (1.0f - kLimiterKnee) * std::tanh((x - kLimiterKnee) / (1.0f - kLimiterKnee));
         return std::copysign(y * FullScale, sample);
     }
+
+    int16_t toSample(float level) {
+        const long rounded = std::lround(limit(level));
+        return static_cast<int16_t>(std::clamp(rounded, static_cast<long>(INT16_MIN), static_cast<long>(INT16_MAX)));
+    }
 }
 
 Synthesizer::Synthesizer() {
@@ -261,28 +266,37 @@ void Synthesizer::destroy() {
     m_filters.clear();
 }
 
-int Synthesizer::readAudioOutput(int samples, int16_t *buffer) {
-    int newDataLength;
+int Synthesizer::readAudioOutput(int samples, int16_t *mix) {
+    AudioSources sources;
+    sources.mix = mix;
+    return readAudioOutput(samples, sources);
+}
+
+int Synthesizer::readAudioOutput(int samples, const AudioSources &sources) {
+    int16_t *const targets[OutputCount] = { sources.mix, sources.exhaust, sources.intake, sources.engine };
+    const size_t wanted = static_cast<size_t>(std::max(samples, 0));
+    size_t available;
     {
         std::lock_guard<std::mutex> lock(m_lock0);
 
-        newDataLength = static_cast<int>(m_audioBuffer.size());
-        if (newDataLength >= samples) {
-            m_audioBuffer.readAndRemove(static_cast<size_t>(samples), buffer);
+        available = std::min(wanted, m_audioBuffer.size());
+        for (size_t i = 0; i < available; ++i) {
+            const Frame frame = m_audioBuffer.read(i);
+            for (size_t j = 0; j < OutputCount; ++j) {
+                if (targets[j] != nullptr) targets[j][i] = frame[j];
+            }
         }
-        else {
-            m_audioBuffer.readAndRemove(static_cast<size_t>(newDataLength), buffer);
-            memset(
-                buffer + newDataLength,
-                0,
-                sizeof(int16_t) * (static_cast<size_t>(samples) - static_cast<size_t>(newDataLength)));
-        }
+        m_audioBuffer.removeBeginning(available);
     }
+    for (int16_t *target : targets) {
+        if (target != nullptr) std::fill(target + available, target + wanted, int16_t(0));
+    }
+
     // From danieljsinclair/engine-sim 6bf893e: wake the render thread as the ring drains, not only at
     // endInputBlock, so it refills sooner (fewer underruns).
     m_cv0.notify_one();
 
-    return std::min(samples, newDataLength);
+    return static_cast<int>(available);
 }
 
 void Synthesizer::waitProcessed() {
@@ -454,8 +468,8 @@ void Synthesizer::renderAudio() {
     m_levelerGain = m_levelingFilter.getAttenuation();
     {
         std::lock_guard<std::mutex> lock(m_lock0);
-        for (int16_t sample : m_rendered) {
-            m_audioBuffer.write(sample);
+        for (const Frame &frame : m_rendered) {
+            m_audioBuffer.write(frame);
         }
     }
 
@@ -485,7 +499,7 @@ void Synthesizer::setInputSampleRate(double sampleRate) {
     }
 }
 
-int16_t Synthesizer::renderSample(int inputOffset) {
+Synthesizer::Frame Synthesizer::renderSample(int inputOffset) {
     const size_t offset = static_cast<size_t>(inputOffset);
     const float airNoise = m_renderParameters.airNoise;
     const float dF_F_mix = m_renderParameters.dF_F_mix;
@@ -535,27 +549,31 @@ int16_t Synthesizer::renderSample(int inputOffset) {
 
     m_levelingFilter.p_target = m_renderParameters.levelerTarget;
     m_levelingFilter.p_strength = m_renderParameters.leveling;
-    float v_leveled = m_levelingFilter.f(signal) * m_renderParameters.volume;
+    float exhaust = m_levelingFilter.f(signal) * m_renderParameters.volume;
+    float intake = 0;
 
     // Turbos join after the leveler, so the engine's gain doesn't pump on a whine or a blow-off. Without one the
     // output is unchanged.
     if (!m_turboSounds.empty()) {
-        float turbo = 0;
+        float turbo = 0, wastegates = 0;
         for (size_t t = 0; t < m_turboSounds.size(); ++t) {
-            turbo += m_turboSounds[t].render(m_turboChannels[t].transferBuffer[offset]);
+            float atExhaust = 0;
+            turbo += m_turboSounds[t].render(m_turboChannels[t].transferBuffer[offset], &atExhaust);
+            wastegates += atExhaust;
         }
-        v_leveled = kEngineShareWithTurbo * v_leveled
-            + kTurboShare * turbo * m_renderParameters.levelerTarget * m_renderParameters.volume;
+        const float full = kTurboShare * m_renderParameters.levelerTarget * m_renderParameters.volume;
+        exhaust = kEngineShareWithTurbo * exhaust + full * wastegates;
+        intake = full * (turbo - wastegates);
     }
 
     // So does the engine's own noise.
     const EngineNoise::Output noise = m_engineNoise.render(m_noiseChannel.transferBuffer[offset]);
-    v_leveled += m_renderParameters.levelerTarget * m_renderParameters.volume
-        * (kBlockShare * m_renderParameters.blockVolume * noise.block
-            + kIntakeShare * m_renderParameters.intakeVolume * noise.intake);
+    const float full = m_renderParameters.levelerTarget * m_renderParameters.volume;
+    const float engine = full * kBlockShare
+        * (m_renderParameters.blockVolume * noise.block + m_renderParameters.mechanicalVolume * noise.mechanical);
+    intake += full * kIntakeShare * m_renderParameters.intakeVolume * noise.intake;
 
-    const long rounded = std::lround(limit(v_leveled));
-    return static_cast<int16_t>(std::clamp(rounded, static_cast<long>(INT16_MIN), static_cast<long>(INT16_MAX)));
+    return { toSample(exhaust + intake + engine), toSample(exhaust), toSample(intake), toSample(engine) };
 }
 
 Synthesizer::AudioParameters Synthesizer::getAudioParameters() {
