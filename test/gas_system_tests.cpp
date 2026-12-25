@@ -4,6 +4,8 @@
 #include "../include/units.h"
 #include "../include/csv_io.h"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <sstream>
 #include <string>
@@ -832,4 +834,52 @@ TEST(GasSystemTests, GasVelocityStabilizesInClosedSystem) {
 
     csv.writeCsv(traceFile().c_str(), nullptr, '\t');
     csv.destroy();
+}
+
+TEST(GasSystemTests, TransferConservesMassEnergyAndMomentum) {
+    struct Gas : GasSystem { using GasSystem::m_state; };
+    for (const double speed : { -300.0, 0.0, 100.0, 300.0 }) {
+        for (const double share : { 0.5, -0.5 }) {  // to the other system, and from it
+            Gas port, pipe;
+            port.initialize(units::pressure(3.0, units::atm), units::volume(200, units::cc), units::celcius(627.0));
+            pipe.initialize(units::pressure(1.0, units::atm), units::volume(2000, units::cc), units::celcius(327.0));
+            for (Gas *system : { &port, &pipe }) {
+                system->setGeometry(units::distance(10.0, units::cm), units::distance(4.0, units::cm), 1.0, 0.0);
+            }
+            port.m_state.momentum[0] = port.mass() * speed;
+
+            const double n = port.n() + pipe.n();
+            const double energy = port.totalEnergy() + pipe.totalEnergy();
+            const double momentum = port.m_state.momentum[0] + pipe.m_state.momentum[0];
+            const double portBefore = port.n();
+            port.transfer(&pipe, share * std::min(port.n(), pipe.n()));
+
+            EXPECT_EQ(port.n() < portBefore, share > 0);
+            EXPECT_NEAR(port.n() + pipe.n(), n, 1E-9 * n);
+            EXPECT_NEAR(port.totalEnergy() + pipe.totalEnergy(), energy, 1E-9 * energy) << speed << " m/s, " << share;
+            EXPECT_NEAR(port.m_state.momentum[0] + pipe.m_state.momentum[0], momentum, 1E-9 * std::fabs(momentum));
+            if (share > 0) { EXPECT_NEAR(port.velocity_x(), speed, 1E-6); }  // what stays keeps its speed
+        }
+    }
+}
+
+TEST(GasSystemTests, GasIsSlowedToTheSpeedOfSound) {
+    struct Gas : GasSystem { using GasSystem::m_state; };
+    for (const int degreesOfFreedom : { 3, 5 }) {
+        for (const double mach : { 0.99, 1.01, 1.5, 3.0 }) {
+            Gas gas;
+            gas.initialize(units::pressure(2.0, units::atm), units::volume(200, units::cc), units::celcius(500.0),
+                GasSystem::Mix(), degreesOfFreedom);
+            const double sound = gas.c();
+            gas.m_state.momentum[0] = 0.6 * mach * sound * gas.mass();
+            gas.m_state.momentum[1] = -0.8 * mach * sound * gas.mass();
+            const double energy = gas.totalEnergy();
+            gas.dissipateExcessVelocity();
+
+            const double speed = std::hypot(gas.velocity_x(), gas.velocity_y());
+            EXPECT_NEAR(speed, std::min(mach, 1.0) * sound, 1E-9 * sound) << "Mach " << mach << ", " << degreesOfFreedom;
+            EXPECT_NEAR(gas.velocity_y() / gas.velocity_x(), -0.8 / 0.6, 1E-9);
+            EXPECT_NEAR(gas.totalEnergy(), energy, 1E-9 * energy);
+        }
+    }
 }

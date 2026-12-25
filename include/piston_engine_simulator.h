@@ -13,6 +13,7 @@
 
 #include "scs.h"
 
+#include <atomic>
 #include <vector>
 
 class PistonEngineSimulator : public Simulator {
@@ -27,7 +28,7 @@ class PistonEngineSimulator : public Simulator {
         virtual void destroy() override;
 
         // Steps of the gas flow in each step of the mechanism: most of the simulation's cost. 8 unless set; may change
-        // while it runs, so that a host can give distant engines fewer.
+        // while it runs, from any thread, so that a host can give distant engines fewer. It holds from the next step on.
         void setFluidSimulationSteps(int steps) { m_fluidSimulationSteps = (steps > 1) ? steps : 1; }
         int getFluidSimulationSteps() const { return m_fluidSimulationSteps; }
         int getFluidSimulationFrequency() const { return m_fluidSimulationSteps * getSimulationFrequency(); }
@@ -37,6 +38,11 @@ class PistonEngineSimulator : public Simulator {
         // Whether the waves in the exhaust pipes act back on the cylinders, for every exhaust system. A loaded engine
         // starts with what its script says (pipe_tuning of exhaust_system).
         void setPipeTuning(bool tuned);
+
+        // The pressure that the waves in an exhaust system's pipes travel at, over about 0.1 s.
+        double getMeanExhaustPressure(int exhaustSystem) const {
+            return m_pipes[static_cast<size_t>(exhaustSystem)].meanPressure;
+        }
 
         DerivativeFilter m_derivativeFilter;
 
@@ -87,13 +93,14 @@ class PistonEngineSimulator : public Simulator {
         struct Impacts {
             double intakeLift = 0, exhaustLift = 0;  // the last step's
             double sideForce = 0;                    // likewise, of the gas on the piston
+            int side = 0;                            // of the cylinder the piston is on: 1, -1 or not known yet
         };
         std::vector<Impacts> m_impacts;  // one per cylinder
         Random m_impactNoise;
 
         void addImpacts(int cylinder, EngineNoiseInput *noise);
 
-        int m_fluidSimulationSteps;
+        std::atomic<int> m_fluidSimulationSteps;
 };
 
 #endif /* ATG_ENGINE_SIM_PISTON_ENGINE_SIMULATOR_H */
