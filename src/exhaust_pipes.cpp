@@ -39,7 +39,7 @@ namespace {
     constexpr double kWallCutoff = 1700.0;
 
     // The hiss of the gas rushing out: with the cube of its Mach number, up to the knee. How that is averaged (s).
-    constexpr double kHiss = 700.0;
+    constexpr double kHiss = 100.0;
     constexpr double kHissKnee = 0.2;
     constexpr double kMeanFlowTime = 0.02;
 }
