@@ -370,6 +370,7 @@ TEST(HeadlessTests, DisplacementFromTheGeometry) {
         {"engines/mcg-sports-cars/dodge_viper_gts.mr", 7.990},
         {"engines/mcg-sports-cars/lamborghini_diablo_vt.mr", 5.992},
         {"engines/mcg-sports-cars/porsche_911_turbo.mr", 3.600},
+        {"engines/mcg-sports-cars/subaru_ez30.mr", 3.000},
     };
     for (const Case &c : cases) {
         headless::Run r;
