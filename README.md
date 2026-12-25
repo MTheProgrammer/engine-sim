@@ -9,8 +9,8 @@
 >
 > - **Turbochargers**: a turbine and a compressor on one shaft, moving a conserved mass of gas; spool, wastegate or
 >   variable geometry, blow-off valve or compressor surge, their sound, and real boost for an intake that draws
->   from one (`turbocharger` in scripts; `assets/engines/diesel/03_vw_passat_19_tdi_afn.mr`. The one in
->   `assets/engines/atg-video-2/03_2jz_gte.mr` is only heard).
+>   from one (`turbocharger` in scripts; `assets/engines/diesel/03_vw_passat_19_tdi_afn.mr`,
+>   twin: `assets/engines/atg-video-2/03_2jz_gte.mr`).
 > - **Diesel engines**: compression ignition, an injection pump with idle and high-idle governors
 >   (`assets/engines/diesel/`).
 > - **Headless use** as an embedded engine sound source: the simulator, synthesizer and script compiler build

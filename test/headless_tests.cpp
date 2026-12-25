@@ -134,8 +134,11 @@ TEST(HeadlessTests, TurbochargedPullMakesBoostAndTorque) {
     EXPECT_GT(turbo.at(6.0).afr, 11.0);
     EXPECT_LT(turbo.at(6.0).afr, 16.0);
 
-    EXPECT_GT(turbo.at(6.0).torque, 150.0);
-    (void)na;
+    // The engine breathes the boost: the manifold is above atmospheric, and it out-pulls the 2JZ-GE. About the
+    // factory's 431 Nm.
+    EXPECT_GT(turbo.at(6.0).manifold, 1.5 * kAtm);
+    EXPECT_GT(turbo.at(6.0).torque, 1.1 * na.at(6.0).torque);
+    EXPECT_NEAR(turbo.at(6.0).torque, 431.0, 60.0);
 }
 
 TEST(HeadlessTests, DieselStartsIdlesAndIsGoverned) {

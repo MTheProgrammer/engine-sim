@@ -1,7 +1,7 @@
-// The 2JZ inline-6 of 03_2jz.mr with twin turbochargers (as in the 2JZ-GTE): each turbo is driven by one
-// exhaust system of three cylinders. The real engine runs its two turbos sequentially; here they run in parallel.
-// The turbos are a sound model: they spool from the exhaust and are heard (whine, whoosh, blow-off valve,
-// wastegate), but the engine still breathes at atmospheric pressure.
+// The 2JZ inline-6 of 03_2jz.mr with twin turbochargers (as in the 2JZ-GTE): each turbo is driven by the exhaust
+// system of three cylinders and feeds the same three through its own half of the intake. The real engine runs its two
+// turbos sequentially into one intake; here they run in parallel. Compression is 8.5:1, as in the turbo engine.
+// Factory: 280 PS (206 kW) at 5600 rpm, 431 Nm at 3600 rpm (Japan); 326 PS, 427 Nm (Europe).
 
 import "engine_sim.mr"
 
@@ -146,7 +146,7 @@ public node t2jz_gte {
         starter_torque: 200 * units.lb_ft,
         redline: 6000 * units.rpm,
         fuel: fuel(
-            max_burning_efficiency: 1.0
+            max_burning_efficiency: 0.85   // with the timing, brings full load to the factory torque
         ),
         hf_gain: 0.01,
         noise: 1.0,
@@ -224,16 +224,6 @@ public node t2jz_gte {
         deck_height: stroke / 2 + rod_length + compression_height
     )
 
-    intake intake(
-        plenum_volume: 1.0 * units.L,
-        plenum_cross_section_area: 10.0 * units.cm2,
-        intake_flow_rate: k_carb(500.0),
-        runner_flow_rate: k_carb(200.0),
-        runner_length: 40.0 * units.inch,
-        idle_flow_rate: k_carb(0.0),
-        idle_throttle_plate_position: 0.9965
-    )
-
     exhaust_system_parameters es_params(
         outlet_flow_rate: k_carb(1000.0),
         primary_tube_length: 40.0 * units.inch,
@@ -242,24 +232,40 @@ public node t2jz_gte {
     )
     
     turbocharger_parameters turbo_params(
-        spool_flow: 100.0 * units.scfm,
+        spool_flow: 170.0 * units.scfm,
         spool_time: 0.7 * units.sec,
         max_boost: 75.0 * units.kPa,
+        intercooler_effectiveness: 0.7,
         whine_frequency: 7500.0
     )
+    turbocharger turbo0(turbo_params)
+    turbocharger turbo1(turbo_params)
+
+    // Half of the intake of 03_2jz.mr for each turbo.
+    intake_parameters in_params(
+        plenum_volume: 0.5 * units.L,
+        plenum_cross_section_area: 5.0 * units.cm2,
+        intake_flow_rate: k_carb(250.0),
+        runner_flow_rate: k_carb(200.0),
+        runner_length: 40.0 * units.inch,
+        idle_flow_rate: k_carb(0.0),
+        idle_throttle_plate_position: 0.9965
+    )
+    intake intake0(in_params, turbo: turbo0)
+    intake intake1(in_params, turbo: turbo1)
 
     exhaust_system exhaust0(
         es_params,
         length: 100.0 * units.inch,
         audio_volume: 0.2,
         impulse_response: ir_lib.mild_exhaust_0_reverb,
-        turbo: turbocharger(turbo_params))
+        turbo: turbo0)
     exhaust_system exhaust1(
         es_params,
         length: 100.0 * units.inch,
         audio_volume: 0.2,
         impulse_response: ir_lib.mild_exhaust_0_reverb,
-        turbo: turbocharger(turbo_params))
+        turbo: turbo1)
 
     label spacing(0.5 * units.inch)
 
@@ -269,7 +275,7 @@ public node t2jz_gte {
             piston: piston(piston_params, blowby: k_28inH2O(0.1)),
             connecting_rod: connecting_rod(cr_params),
             rod_journal: rj0,
-            intake: intake,
+            intake: intake0,
             exhaust_system: exhaust0,
             ignition_wire: wires.wire1,
             primary_length: spacing * 5,
@@ -279,7 +285,7 @@ public node t2jz_gte {
             piston: piston(piston_params, blowby: k_28inH2O(0.05)),
             connecting_rod: connecting_rod(cr_params),
             rod_journal: rj1,
-            intake: intake,
+            intake: intake0,
             exhaust_system: exhaust0,
             ignition_wire: wires.wire2,
             primary_length: spacing * 4,
@@ -289,7 +295,7 @@ public node t2jz_gte {
             piston: piston(piston_params, blowby: k_28inH2O(0.1)),
             connecting_rod: connecting_rod(cr_params),
             rod_journal: rj2,
-            intake: intake,
+            intake: intake0,
             exhaust_system: exhaust0,
             ignition_wire: wires.wire3,
             primary_length: spacing * 3,
@@ -299,7 +305,7 @@ public node t2jz_gte {
             piston: piston(piston_params, blowby: k_28inH2O(0.05)),
             connecting_rod: connecting_rod(cr_params),
             rod_journal: rj3,
-            intake: intake,
+            intake: intake1,
             exhaust_system: exhaust1,
             ignition_wire: wires.wire4,
             primary_length: spacing * 3,
@@ -309,7 +315,7 @@ public node t2jz_gte {
             piston: piston(piston_params, blowby: k_28inH2O(0.1)),
             connecting_rod: connecting_rod(cr_params),
             rod_journal: rj4,
-            intake: intake,
+            intake: intake1,
             exhaust_system: exhaust1,
             ignition_wire: wires.wire5,
             primary_length: spacing * 4,
@@ -319,7 +325,7 @@ public node t2jz_gte {
             piston: piston(piston_params, blowby: k_28inH2O(0.05)),
             connecting_rod: connecting_rod(cr_params),
             rod_journal: rj5,
-            intake: intake,
+            intake: intake1,
             exhaust_system: exhaust1,
             ignition_wire: wires.wire6,
             primary_length: spacing * 5,
@@ -357,23 +363,24 @@ public node t2jz_gte {
 
     b0.set_cylinder_head (
         t2jz_head_gte(
-            chamber_volume: 50 * units.cc,
+            chamber_volume: 66.6 * units.cc,    // 8.5:1
             intake_camshaft: camshaft.intake_cam,
             exhaust_camshaft: camshaft.exhaust_cam,
             flow_attenuation: 0.9
         )
     )
 
+    // Less advance than the 2JZ-GE: under boost more would knock.
     function timing_curve(1000 * units.rpm)
     timing_curve
         .add_sample(0000 * units.rpm, 12 * units.deg)
         .add_sample(1000 * units.rpm, 12 * units.deg)
-        .add_sample(2000 * units.rpm, 20 * units.deg)
-        .add_sample(3000 * units.rpm, 26 * units.deg)
-        .add_sample(4000 * units.rpm, 30 * units.deg)
-        .add_sample(5000 * units.rpm, 34 * units.deg)
-        .add_sample(6000 * units.rpm, 38 * units.deg)
-        .add_sample(7000 * units.rpm, 38 * units.deg)
+        .add_sample(2000 * units.rpm, 14 * units.deg)
+        .add_sample(3000 * units.rpm, 16 * units.deg)
+        .add_sample(4000 * units.rpm, 19 * units.deg)
+        .add_sample(5000 * units.rpm, 22 * units.deg)
+        .add_sample(6000 * units.rpm, 25 * units.deg)
+        .add_sample(7000 * units.rpm, 25 * units.deg)
 
     engine.add_ignition_module(
         wb_ignition_gte(
