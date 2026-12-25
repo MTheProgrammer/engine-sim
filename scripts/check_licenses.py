@@ -118,9 +118,19 @@ def third_party_folders():
     return dirs
 
 
+def ignored(rel):
+    """Whether git ignores this folder: it is no part of the project (False without git)."""
+    try:
+        return subprocess.run(['git', 'check-ignore', '-q', rel], cwd=ROOT, capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
 def check_folders(components, findings):
     for d in third_party_folders():
         rel = d.relative_to(ROOT).as_posix()
+        if ignored(rel):
+            continue  # if a build compiled something in it after all, check_sources finds that
         comp = owner(rel, components)
         # a folder is covered by an entry of its own, not by the entry of the folder it sits in
         if comp is None or comp['path'].rstrip('/') != rel:

@@ -14,3 +14,6 @@ error_log.log
 
 # Python
 __pycache__/
+
+# Left behind in clones from before Piranha was copied into dependencies/piranha
+/dependencies/submodules/piranha/
